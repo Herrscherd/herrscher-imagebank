@@ -124,15 +124,14 @@ func TestTriageKeepsANoteThatIsAlreadyThere(t *testing.T) {
 	answer := answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
 		paramChanges: `[{"id":5,"status":"keep","reason":"sharp"},{"id":4,"status":"reject","reason":"blurry","tags":["redo"]}]`,
 	}))
-	if want := (triageAnswer{Lot: knightLot, Changed: 2, Counts: verdictCounts{Keep: 1, Reject: 1}}); answer != want {
+	if want := (triageAnswer{Lot: knightLot, Changed: 2, Counts: contracts.GalleryCounts{Keep: 1, Reject: 1}}); answer != want {
 		t.Errorf("answer = %+v, want %+v", answer, want)
 	}
-	if fake.writes[0].change.Note != nil {
-		t.Errorf("the note of the owner was replaced by %q", *fake.writes[0].change.Note)
+	if held := fake.entries[0].Annotation; held.Note != "mine" || held.Status != contracts.GalleryKeep {
+		t.Errorf("first annotation = %+v, want the note of the owner and the verdict of the triage", held)
 	}
-	second := fake.writes[1].change
-	if second.Note == nil || *second.Note != "blurry" || !slices.Equal(second.TagsAdd, []string{"redo"}) {
-		t.Errorf("second change = %+v", second)
+	if held := fake.entries[1].Annotation; held.Note != "blurry" || !slices.Equal(held.Tags, []string{"redo"}) {
+		t.Errorf("second annotation = %+v, want the reason as its note", held)
 	}
 }
 
@@ -236,7 +235,7 @@ func TestTriageKeepsANoteWrittenWhileItRuns(t *testing.T) {
 	answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
 		paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"reject","reason":"blurry"}]`,
 	}))
-	if held := fake.entries[1].Annotation; held.Note != "mine" || held.Status != verdictReject {
+	if held := fake.entries[1].Annotation; held.Note != "mine" || held.Status != contracts.GalleryReject {
 		t.Errorf("annotation = %+v, want the note of the owner and the verdict of the triage", held)
 	}
 }
@@ -330,7 +329,7 @@ func TestATagAnImageAlreadyHoldsTakesNoRoom(t *testing.T) {
 	answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
 		paramChanges: `[{"id":4,"status":"keep","tags":["tag-7"]}]`,
 	}))
-	if held := fake.entries[1].Annotation; held.Status != verdictKeep || len(held.Tags) != 1024 {
+	if held := fake.entries[1].Annotation; held.Status != contracts.GalleryKeep || len(held.Tags) != 1024 {
 		t.Errorf("status %s with %d tags, want keep with 1024", held.Status, len(held.Tags))
 	}
 }

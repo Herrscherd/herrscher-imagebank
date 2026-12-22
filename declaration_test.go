@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,8 +49,34 @@ func TestTheInterfaceLoadsAndItsVerbIsDeclared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := bundle.CheckVerbs([]contracts.UIVerb{{Path: []string{Connector().Family(), "list"}, Owner: Kind, ReadOnly: true}}); err != nil {
+	verbs := []contracts.UIVerb{{Path: []string{Connector().Family(), "list"}, Owner: Kind, ReadOnly: true}}
+	for _, spec := range Connector().Operations() {
+		verbs = append(verbs, contracts.UIVerb{Path: []string{Connector().Family(), spec.Name}, Owner: Kind, ReadOnly: spec.Effect == contracts.EffectRead})
+	}
+	if err := bundle.CheckVerbs(verbs); err != nil {
 		t.Fatal(err)
+	}
+	if writes := bundle.Declaration.Views[0].Root.Writes; !slices.Equal(writes, contracts.GalleryWrites()) {
+		t.Errorf("writes = %v, want all of %v: the bank answers each", writes, contracts.GalleryWrites())
+	}
+}
+
+func TestTheGalleryDrawsWhatTheBankAnswers(t *testing.T) {
+	connectortest.CheckGallery(t, Connector(), contracts.GalleryWrites()...)
+	fake := gallery()
+	fake.images[hashOfID(5)] = []byte(pngFile)
+	instance := served(t, fake)
+	for operation, values := range map[contracts.GalleryOperation]map[string]string{
+		contracts.GalleryOverviewRead: nil,
+		contracts.GallerySearchRead:   {paramLimit: "2"},
+		contracts.GalleryShowRead:     {paramEntry: "5"},
+		contracts.GalleryContentRead:  {paramHash: hashOfID(5)},
+	} {
+		output, err := instance.Run(t.Context(), string(operation), callOf(t, string(operation), "", values))
+		if err != nil {
+			t.Fatalf("%s: %v", operation, err)
+		}
+		connectortest.CheckGalleryAnswer(t, operation, output.Data)
 	}
 }
 
@@ -93,7 +120,7 @@ func TestEveryTextIsWrittenInBothLanguages(t *testing.T) {
 
 func TestATerminalReadsTheImagesOnePerLine(t *testing.T) {
 	kept := sprite(5, "game/heroes", "a knight")
-	kept.Annotation = annotation{Status: verdictKeep, Rating: 4, Tags: []string{"hud", "hero"}}
+	kept.Annotation = annotation{Status: contracts.GalleryKeep, Rating: 4, Tags: []string{"hud", "hero"}}
 	total, next := 2, cursorOf(&kept)
 	line := strings.Join([]string{"#5", "game/heroes", "sprite-5", "64x64", "keep", "4/5", "hud,hero", hashOfID(5)}, columnGap)
 	for lastLine, answer := range map[string]searchAnswer{
@@ -113,5 +140,26 @@ func TestATerminalReadsTheImagesOnePerLine(t *testing.T) {
 		if want := line + "\n" + lastLine; text != want {
 			t.Errorf("text = %q, want %q", text, want)
 		}
+	}
+}
+
+func TestATerminalReadsWhichWayAChangeCame(t *testing.T) {
+	data, err := json.Marshal(entryDetail{Entry: sprite(5, "game/heroes", ""), Journal: []journalRow{
+		{At: "2026-12-22T10:00:00Z", Actor: "shan", Field: "status", Before: "unsorted", After: "keep", Via: "mcp"},
+		{At: "2026-12-21T10:00:00Z", Actor: "shan", Field: "rating", Before: "3", After: "4"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := detailText(contracts.TextView{Data: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		strings.Join([]string{"2026-12-22T10:00:00Z", "shan", "status", "unsorted -> keep", "mcp"}, columnGap),
+		strings.Join([]string{"2026-12-21T10:00:00Z", "shan", "rating", "3 -> 4"}, columnGap),
+	}
+	if lines := strings.Split(text, "\n"); !slices.Equal(lines[len(lines)-len(want):], want) {
+		t.Errorf("history = %q, want %q", lines, want)
 	}
 }

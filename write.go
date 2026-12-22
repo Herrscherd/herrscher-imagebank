@@ -213,17 +213,10 @@ func (g *generation) keepSession(principal string) error {
 	return err
 }
 
-type proposedChange struct {
-	ID     int64    `json:"id"`
-	Status verdict  `json:"status"`
-	Reason string   `json:"reason"`
-	Tags   []string `json:"tags"`
-}
-
 type triageAnswer struct {
-	Lot     string        `json:"lot"`
-	Changed int           `json:"changed"`
-	Counts  verdictCounts `json:"counts"`
+	Lot     string                  `json:"lot"`
+	Changed int                     `json:"changed"`
+	Counts  contracts.GalleryCounts `json:"counts"`
 }
 
 func triage(ctx context.Context, target *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -255,34 +248,28 @@ func triage(ctx context.Context, target *bank, call contracts.OperationCall) (co
 	answer := triageAnswer{Lot: place.String()}
 	for index := range changes {
 		proposed := &changes[index]
-		if err := target.judge(ctx, actor, proposed, held[proposed.ID].Note); err != nil {
+		if err := target.judge(ctx, actor, proposed); err != nil {
 			if answer.Changed == 0 {
 				return contracts.OperationOutput{}, err
 			}
 			return contracts.OperationOutput{}, &PartialTriageError{Written: answer.Changed, Asked: len(changes), Cause: afterWrite(err)}
 		}
 		answer.Changed++
-		answer.Counts.add(proposed.Status)
+		count(&answer.Counts, proposed.Status)
 	}
 	return contracts.OperationOutput{Data: answer}, nil
 }
 
-func (b *bank) judge(ctx context.Context, actor string, proposed *proposedChange, note string) error {
-	change := annotationChange{Status: proposed.Status, TagsAdd: proposed.Tags}
-	if reason := proposed.note(); note == "" && reason != "" {
-		current, err := b.entry(ctx, proposed.ID)
-		if err != nil {
-			return err
-		}
-		if current.Annotation.Note == "" {
-			change.Note = &reason
-		}
-	}
-	return b.annotate(ctx, proposed.ID, actor, &change)
+func (b *bank) judge(ctx context.Context, actor string, proposed *contracts.GalleryTriageChange) error {
+	return b.annotate(ctx, proposed.ID, actor, &annotationChange{
+		Status:      proposed.Status,
+		NoteIfEmpty: noteOf(proposed),
+		TagsAdd:     proposed.Tags,
+	})
 }
 
-func (c *proposedChange) note() string {
-	return strings.TrimSpace(c.Reason)
+func noteOf(change *contracts.GalleryTriageChange) string {
+	return strings.TrimSpace(change.Reason)
 }
 
 func (b *bank) triageActor(ctx context.Context, call contracts.OperationCall) (string, error) {
@@ -304,7 +291,7 @@ func (b *bank) annotationsOf(ctx context.Context, place lot) (map[int64]annotati
 	return held, err
 }
 
-func proposedChanges(call contracts.OperationCall) ([]proposedChange, error) {
+func proposedChanges(call contracts.OperationCall) ([]contracts.GalleryTriageChange, error) {
 	raw, _ := call.Value(paramChanges)
 	changes, err := decodedChanges(raw)
 	if err != nil {
@@ -319,7 +306,7 @@ func proposedChanges(call contracts.OperationCall) ([]proposedChange, error) {
 	seen := make(map[int64]bool, len(changes))
 	for index := range changes {
 		change := &changes[index]
-		if change.ID <= 0 || seen[change.ID] || !change.isWritable() {
+		if change.ID <= 0 || seen[change.ID] || !isWritable(change) {
 			return nil, &ValueError{Param: paramChanges}
 		}
 		seen[change.ID] = true
@@ -327,10 +314,10 @@ func proposedChanges(call contracts.OperationCall) ([]proposedChange, error) {
 	return changes, nil
 }
 
-func decodedChanges(raw string) ([]proposedChange, error) {
+func decodedChanges(raw string) ([]contracts.GalleryTriageChange, error) {
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	var changes []proposedChange
+	var changes []contracts.GalleryTriageChange
 	if err := decoder.Decode(&changes); err != nil {
 		return nil, err
 	}
@@ -340,11 +327,11 @@ func decodedChanges(raw string) ([]proposedChange, error) {
 	return changes, nil
 }
 
-func (c *proposedChange) isWritable() bool {
-	return c.decides() && len(c.note()) <= maxTextBytes && len(c.Tags) <= maxTagsPerChange &&
-		!slices.ContainsFunc(c.Tags, func(tag string) bool { return !isSlug(tag) })
+func isWritable(change *contracts.GalleryTriageChange) bool {
+	return decides(change) && len(noteOf(change)) <= maxTextBytes && len(change.Tags) <= maxTagsPerChange &&
+		!slices.ContainsFunc(change.Tags, func(tag string) bool { return !isSlug(tag) })
 }
 
-func (c *proposedChange) decides() bool {
-	return c.Status == verdictKeep || c.Status == verdictMaybe || c.Status == verdictReject
+func decides(change *contracts.GalleryTriageChange) bool {
+	return change.Status == contracts.GalleryKeep || change.Status == contracts.GalleryMaybe || change.Status == contracts.GalleryReject
 }

@@ -54,19 +54,23 @@ stops halfway, on a bank that goes away for instance, fails with
 Applying the same triage again finishes it, and puts back the verdicts of the
 triage on images judged otherwise in between.
 
-A reason becomes the note of an image only when that image has none. `triage`
-reads the image again just before it writes a reason, but the bank cannot write a
-note on the condition that there is none: a note written in the instant between
-the two is replaced, and stays in the history. The `summary` and the `steps` are
-for whoever decides on a proposed triage: herrscher keeps them with the proposal
-and shows them, and the bank never receives them.
+A reason becomes the note of an image only when that image has none. The bank
+decides inside the write (`note_if_empty`), so a note you write while a triage
+runs is kept. A bank older than that field refuses a change that gives a reason,
+so the triage stops there. The `summary` and the `steps` are for whoever decides
+on a proposed triage: herrscher keeps them with the proposal and shows them, and
+the bank never receives them.
 
 A page of `search` ends with `next`, the place where it stopped, and `--after`
 takes it to give the page that follows. An image added, or taken out of the
 filter by a verdict, between two pages neither repeats nor hides another one. Only
-the first page gives `total`. A later page that ends exactly with the last image
-still gives a `next`, and the page it leads to is empty. When a page would weigh
-more than 64 MiB, it comes back with fewer images than asked, and a `next`.
+the first page gives `total`. When a page would weigh more than 64 MiB, it comes
+back with fewer images than asked, and a `next`.
+
+The Images view is the `gallery` block of the plugin contract. `ui/ui.json`
+declares the three writes the bank answers (`annotate`, `store` and `triage`),
+and the reads answer in the types of `ui_gallery.go` of herrscher-contracts,
+which any other image family can answer too.
 
 ## Who the history names
 

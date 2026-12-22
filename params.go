@@ -62,9 +62,9 @@ func (e *ValueError) Error() string {
 	return fmt.Sprintf("--%s holds a value this operation does not take", e.Param)
 }
 
-func parseVerdict(raw string) (verdict, error) {
-	switch status := verdict(raw); status {
-	case verdictUnreviewed, verdictKeep, verdictMaybe, verdictReject:
+func parseVerdict(raw string) (contracts.GalleryVerdict, error) {
+	switch status := contracts.GalleryVerdict(raw); status {
+	case contracts.GalleryUnreviewed, contracts.GalleryKeep, contracts.GalleryMaybe, contracts.GalleryReject:
 		return status, nil
 	}
 	return "", &ValueError{Param: paramStatus}

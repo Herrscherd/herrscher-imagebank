@@ -5,15 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
-)
 
-type verdict string
-
-const (
-	verdictUnreviewed verdict = "unreviewed"
-	verdictKeep       verdict = "keep"
-	verdictMaybe      verdict = "maybe"
-	verdictReject     verdict = "reject"
+	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
 type image struct {
@@ -61,11 +54,11 @@ type generation struct {
 }
 
 type annotation struct {
-	Status    verdict  `json:"status"`
-	Rating    int      `json:"rating"`
-	Note      string   `json:"note"`
-	Tags      []string `json:"tags"`
-	UpdatedAt string   `json:"updated_at"`
+	Status    contracts.GalleryVerdict `json:"status"`
+	Rating    int                      `json:"rating"`
+	Note      string                   `json:"note"`
+	Tags      []string                 `json:"tags"`
+	UpdatedAt string                   `json:"updated_at"`
 }
 
 func (a *annotation) tagsWith(added []string) int {
@@ -111,6 +104,7 @@ type journalRow struct {
 	Field  string `json:"field"`
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
+	Via    string `json:"via,omitempty"`
 }
 
 type entryPage struct {
@@ -130,11 +124,12 @@ func (p *entryPage) isComplete() bool {
 }
 
 type annotationChange struct {
-	Status     verdict  `json:"status,omitempty"`
-	Rating     *int     `json:"rating,omitempty"`
-	Note       *string  `json:"note,omitempty"`
-	TagsAdd    []string `json:"tags_add,omitempty"`
-	TagsRemove []string `json:"tags_remove,omitempty"`
+	Status      contracts.GalleryVerdict `json:"status,omitempty"`
+	Rating      *int                     `json:"rating,omitempty"`
+	Note        *string                  `json:"note,omitempty"`
+	NoteIfEmpty string                   `json:"note_if_empty,omitempty"`
+	TagsAdd     []string                 `json:"tags_add,omitempty"`
+	TagsRemove  []string                 `json:"tags_remove,omitempty"`
 }
 
 func (c *annotationChange) isEmpty() bool {

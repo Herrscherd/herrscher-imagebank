@@ -8,14 +8,14 @@ import (
 )
 
 const (
-	operationOverview = "overview"
-	operationSearch   = "search"
-	operationShow     = "show"
-	operationContent  = "content"
+	operationOverview = string(contracts.GalleryOverviewRead)
+	operationSearch   = string(contracts.GallerySearchRead)
+	operationShow     = string(contracts.GalleryShowRead)
+	operationContent  = string(contracts.GalleryContentRead)
 	operationFetch    = "fetch"
-	operationAnnotate = "annotate"
-	operationStore    = "store"
-	operationTriage   = "triage"
+	operationAnnotate = string(contracts.GalleryAnnotateWrite)
+	operationStore    = string(contracts.GalleryStoreWrite)
+	operationTriage   = string(contracts.GalleryTriageWrite)
 
 	kindImagebank = "imagebank"
 

@@ -26,49 +26,17 @@ const (
 	maxPromptQuery  = 1024
 )
 
-type verdictCounts struct {
-	Unreviewed int `json:"unreviewed"`
-	Keep       int `json:"keep"`
-	Maybe      int `json:"maybe"`
-	Reject     int `json:"reject"`
-}
-
-func (c *verdictCounts) add(status verdict) {
+func count(counts *contracts.GalleryCounts, status contracts.GalleryVerdict) {
 	switch status {
-	case verdictUnreviewed:
-		c.Unreviewed++
-	case verdictKeep:
-		c.Keep++
-	case verdictMaybe:
-		c.Maybe++
-	case verdictReject:
-		c.Reject++
+	case contracts.GalleryUnreviewed:
+		counts.Unreviewed++
+	case contracts.GalleryKeep:
+		counts.Keep++
+	case contracts.GalleryMaybe:
+		counts.Maybe++
+	case contracts.GalleryReject:
+		counts.Reject++
 	}
-}
-
-type collectionSummary struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
-	Cover string `json:"cover"`
-}
-
-type projectSummary struct {
-	Name        string              `json:"name"`
-	Count       int                 `json:"count"`
-	Collections []collectionSummary `json:"collections"`
-}
-
-type generatorSummary struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
-}
-
-type overview struct {
-	Version    string             `json:"version"`
-	Total      int                `json:"total"`
-	Counts     verdictCounts      `json:"counts"`
-	Projects   []projectSummary   `json:"projects"`
-	Generators []generatorSummary `json:"generators"`
 }
 
 type namedPlace struct {
@@ -87,12 +55,12 @@ func readOverview(ctx context.Context, source *bank, _ contracts.OperationCall) 
 	if err := source.get(ctx, "/v1/health", nil, &health); err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	view := overview{Version: health.Version, Projects: []projectSummary{}, Generators: []generatorSummary{}}
+	view := contracts.GalleryOverview{Version: health.Version, Projects: []contracts.GalleryProject{}, Generators: []contracts.GalleryGenerator{}}
 	lots := make(map[string]lotTally)
 	generators := make(map[string]int)
 	err := source.walk(ctx, nil, func(item *entry) {
 		view.Total++
-		view.Counts.add(item.Annotation.Status)
+		count(&view.Counts, item.Annotation.Status)
 		generators[item.generator()]++
 		tally := lots[item.lot()]
 		tally.count++
@@ -106,29 +74,29 @@ func readOverview(ctx context.Context, source *bank, _ contracts.OperationCall) 
 		return contracts.OperationOutput{}, err
 	}
 	for name, count := range generators {
-		view.Generators = append(view.Generators, generatorSummary{Name: name, Count: count})
+		view.Generators = append(view.Generators, contracts.GalleryGenerator{Name: name, Count: count})
 	}
-	slices.SortFunc(view.Generators, func(left, right generatorSummary) int {
+	slices.SortFunc(view.Generators, func(left, right contracts.GalleryGenerator) int {
 		return cmp.Or(cmp.Compare(right.Count, left.Count), cmp.Compare(left.Name, right.Name))
 	})
 	return contracts.OperationOutput{Data: view}, nil
 }
 
-func (b *bank) projects(ctx context.Context, lots map[string]lotTally) ([]projectSummary, error) {
+func (b *bank) projects(ctx context.Context, lots map[string]lotTally) ([]contracts.GalleryProject, error) {
 	var names []namedPlace
 	if err := b.get(ctx, "/v1/projects", nil, &names); err != nil {
 		return nil, err
 	}
-	projects := make([]projectSummary, 0, len(names))
+	projects := make([]contracts.GalleryProject, 0, len(names))
 	for _, named := range names {
 		var collections []namedPlace
 		if err := b.get(ctx, "/v1/projects/"+url.PathEscape(named.Name)+"/collections", nil, &collections); err != nil {
 			return nil, err
 		}
-		project := projectSummary{Name: named.Name, Collections: make([]collectionSummary, 0, len(collections))}
+		project := contracts.GalleryProject{Name: named.Name, Collections: make([]contracts.GalleryCollection, 0, len(collections))}
 		for _, collection := range collections {
 			tally := lots[lot{project: named.Name, collection: collection.Name}.String()]
-			project.Collections = append(project.Collections, collectionSummary{Name: collection.Name, Count: tally.count, Cover: tally.cover})
+			project.Collections = append(project.Collections, contracts.GalleryCollection{Name: collection.Name, Count: tally.count, Cover: tally.cover})
 			project.Count += tally.count
 		}
 		projects = append(projects, project)

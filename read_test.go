@@ -28,7 +28,7 @@ func idsOf(entries []entry) []int64 {
 func gallery() *fakeBank {
 	named := sprite(3, "game/icons", "")
 	named.Name = "Sword"
-	named.Annotation = annotation{Status: verdictKeep, Rating: 4, Note: "clean edges", Tags: []string{"hud"}}
+	named.Annotation = annotation{Status: contracts.GalleryKeep, Rating: 4, Note: "clean edges", Tags: []string{"hud"}}
 	return &fakeBank{
 		entries: []entry{
 			sprite(5, "game/heroes", "a red knight"), sprite(4, "game/heroes", "a red knight"),
@@ -43,9 +43,9 @@ func TestOverviewCountsEveryPageOfTheBank(t *testing.T) {
 	for id := int64(walkPageSize + 2); id > 0; id-- {
 		fake.entries = append(fake.entries, sprite(id, "game/heroes", "a knight"))
 	}
-	fake.entries[1].Annotation.Status = verdictReject
+	fake.entries[1].Annotation.Status = contracts.GalleryReject
 	fake.entries = append(fake.entries, sprite(1000, "web/icons", ""))
-	view := answered[overview](t.Context(), t, served(t, fake), operationOverview, callOf(t, operationOverview, "", nil))
+	view := answered[contracts.GalleryOverview](t.Context(), t, served(t, fake), operationOverview, callOf(t, operationOverview, "", nil))
 	if view.Total != walkPageSize+3 || view.Counts.Reject != 1 || view.Counts.Unreviewed != walkPageSize+2 {
 		t.Errorf("total %d and counts %+v, want every entry of both pages", view.Total, view.Counts)
 	}
@@ -55,7 +55,7 @@ func TestOverviewCountsEveryPageOfTheBank(t *testing.T) {
 	if cover := view.Projects[0].Collections[0].Cover; cover != hashOfID(walkPageSize+2) {
 		t.Errorf("cover = %q, want the newest image", cover)
 	}
-	want := []generatorSummary{{Name: "pixellab", Count: walkPageSize + 2}, {Name: "", Count: 1}}
+	want := []contracts.GalleryGenerator{{Name: "pixellab", Count: walkPageSize + 2}, {Name: "", Count: 1}}
 	if !slices.Equal(view.Generators, want) {
 		t.Errorf("generators = %+v, want %+v", view.Generators, want)
 	}
@@ -121,7 +121,7 @@ func nextOf(answer *searchAnswer) string {
 
 func (f *fakeBank) judgeAndAdd(judged int64) {
 	place := slices.IndexFunc(f.entries, func(item entry) bool { return item.ID == judged })
-	f.entries[place].Annotation.Status = verdictReject
+	f.entries[place].Annotation.Status = contracts.GalleryReject
 	if len(f.entries) < 6 {
 		added := sprite(int64(len(f.entries)+1), "game/icons", "")
 		added.CreatedAt = fakeStart().Add(time.Hour)
@@ -145,7 +145,7 @@ func TestThePagesOfASearchHoldWhileTheBankChanges(t *testing.T) {
 			}
 			fake.entries[1].CreatedAt = fake.entries[3].CreatedAt.Add(time.Second / 2)
 			instance := served(t, fake)
-			values := map[string]string{paramStatus: string(verdictUnreviewed), paramLimit: "1"}
+			values := map[string]string{paramStatus: string(contracts.GalleryUnreviewed), paramLimit: "1"}
 			maps.Copy(values, want.values)
 			given := []int64{}
 			for len(given) <= len(want.ids) {
@@ -165,7 +165,7 @@ func TestThePagesOfASearchHoldWhileTheBankChanges(t *testing.T) {
 }
 
 func TestASelectionIsReadUpTo50000Images(t *testing.T) {
-	view := answered[overview](t.Context(), t, served(t, &fakeBank{flood: 50_000}), operationOverview, callOf(t, operationOverview, "", nil))
+	view := answered[contracts.GalleryOverview](t.Context(), t, served(t, &fakeBank{flood: 50_000}), operationOverview, callOf(t, operationOverview, "", nil))
 	if view.Total != 50_000 {
 		t.Errorf("%d images counted, want 50,000", view.Total)
 	}
@@ -181,7 +181,7 @@ func TestAPageTooHeavyIsAskedAgainWithFewerImages(t *testing.T) {
 		fake.entries = append(fake.entries, sprite(id+1, "game/heroes", "a knight"))
 	}
 	instance := served(t, fake)
-	view := answered[overview](t.Context(), t, instance, operationOverview, callOf(t, operationOverview, "", nil))
+	view := answered[contracts.GalleryOverview](t.Context(), t, instance, operationOverview, callOf(t, operationOverview, "", nil))
 	if view.Total != 600 || fake.lists != 4 {
 		t.Errorf("%d images in %d requests, want 600 in 4: one too heavy, then 250, 250 and 100", view.Total, fake.lists)
 	}
@@ -284,7 +284,7 @@ func TestSearchRefusesAValueItCannotRead(t *testing.T) {
 
 func TestShowGivesTheHistoryAndTheImagesOfTheSamePromptInTheProject(t *testing.T) {
 	detail := answered[entryDetail](t.Context(), t, served(t, gallery()), operationShow, callOf(t, operationShow, "", map[string]string{paramEntry: "5"}))
-	if detail.Entry.ID != 5 || len(detail.Journal) != 1 || detail.Journal[0].After != "keep" {
+	if detail.Entry.ID != 5 || len(detail.Journal) != 1 || detail.Journal[0].After != "keep" || detail.Journal[0].Via != "mcp" {
 		t.Errorf("detail = %+v", detail)
 	}
 	if near := idsOf(detail.Near); !slices.Equal(near, []int64{4}) {

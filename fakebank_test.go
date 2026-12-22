@@ -107,7 +107,7 @@ func (f *fakeBank) handler() http.Handler {
 	mux.HandleFunc("POST /v1/entries", f.store)
 	mux.HandleFunc("GET /v1/entries/{id}", f.withEntry(func(answer http.ResponseWriter, item *entry) { f.reply(answer, item) }))
 	mux.HandleFunc("GET /v1/entries/{id}/history", f.withEntry(func(answer http.ResponseWriter, _ *entry) {
-		f.reply(answer, []map[string]any{{"at": fakeStart(), "actor": "owner", "field": "status", "before": nil, "after": "keep"}})
+		f.reply(answer, []map[string]any{{"at": fakeStart(), "actor": "owner", "field": "status", "before": nil, "after": "keep", "via": "mcp"}})
 	}))
 	mux.HandleFunc("PATCH /v1/entries/{id}/annotation", f.patch)
 	mux.HandleFunc("GET /v1/images/{hash}", func(answer http.ResponseWriter, request *http.Request) {
@@ -314,7 +314,8 @@ func (f *fakeBank) patch(answer http.ResponseWriter, request *http.Request) {
 
 func (c *annotationChange) isTaken() bool {
 	moved := slices.Concat(c.TagsAdd, c.TagsRemove)
-	return areSlugs(moved) && len(moved) <= 256 && (c.Note == nil || len(*c.Note) <= 65_536)
+	return areSlugs(moved) && len(moved) <= 256 && (c.Note == nil || len(*c.Note) <= 65_536) &&
+		len(c.NoteIfEmpty) <= 65_536 && (c.Note == nil || c.NoteIfEmpty == "")
 }
 
 func (a *annotation) take(change *annotationChange) {
@@ -325,6 +326,7 @@ func (a *annotation) take(change *annotationChange) {
 	if change.Note != nil {
 		a.Note = *change.Note
 	}
+	a.Note = cmp.Or(a.Note, change.NoteIfEmpty)
 	kept := slices.DeleteFunc(slices.Concat(a.Tags, change.TagsAdd), func(tag string) bool { return slices.Contains(change.TagsRemove, tag) })
 	slices.Sort(kept)
 	a.Tags = slices.Compact(kept)
@@ -386,7 +388,7 @@ func sprite(id int64, lotName, prompt string) entry {
 	item := entry{
 		ID: id, Project: project, Collection: collection, Name: "sprite-" + strconv.FormatInt(id, 10), CreatedAt: fakeStart().Add(time.Duration(id/2) * time.Second),
 		Image:      image{Hash: hashOfID(id), Format: "png", Width: 64, Height: 64, Bytes: 10},
-		Annotation: annotation{Status: verdictUnreviewed, Tags: []string{}},
+		Annotation: annotation{Status: contracts.GalleryUnreviewed, Tags: []string{}},
 	}
 	if prompt != "" {
 		item.Generation = &generation{Generator: "pixellab", Prompt: prompt}

@@ -11,7 +11,7 @@ import (
 const columnGap = "  "
 
 func overviewText(view contracts.TextView) (string, error) {
-	var read overview
+	var read contracts.GalleryOverview
 	if err := json.Unmarshal(view.Data, &read); err != nil {
 		return "", err
 	}
@@ -80,7 +80,11 @@ func detailText(view contracts.TextView) (string, error) {
 		lines = append(lines, detail.Entry.Annotation.Note)
 	}
 	for _, row := range detail.Journal {
-		lines = append(lines, strings.Join([]string{row.At, row.Actor, row.Field, row.Before + " -> " + row.After}, columnGap))
+		columns := []string{row.At, row.Actor, row.Field, row.Before + " -> " + row.After}
+		if row.Via != "" {
+			columns = append(columns, row.Via)
+		}
+		lines = append(lines, strings.Join(columns, columnGap))
 	}
 	return strings.Join(lines, "\n"), nil
 }
