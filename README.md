@@ -40,22 +40,33 @@ A lot is a collection of a project, written `project/collection`.
 | `store` | write | adds a local file to a lot, with how it was made |
 | `triage` | write, proposable | gives a verdict, a reason and tags to up to 500 images of a lot |
 
-`overview`, and `search` with `--find`, `--source hand-made` or `--order oldest`,
-read the whole selection. Above 50,000 images they fail with `ErrBankTooLarge`
-and never give a partial answer.
+Some operations read a whole selection: `overview` the bank, `triage` its lot,
+`search` with `--find`, `--source hand-made` or `--order oldest` what its filters
+hold, `show` and `annotate` the images of the project whose prompt starts the
+same. Above 50,000 images they fail with `ErrBankTooLarge` and never give a
+partial answer. `annotate` has written its change by then, and says so with
+`ErrWrittenUnread`.
 
-`triage` checks every change before it writes the first one. The bank has no
-transaction over several images, so a triage it stops halfway fails with
-`PartialTriageError`, which says how many images were written. Applying the same
-triage again is safe. A reason becomes the note of an image only when that image
-has none: a note already there is never replaced. The `summary` and the `steps` are
+`triage` checks every change against the rules of the bank before it writes the
+first one. The bank has no transaction over several images, so a triage that
+stops halfway, on a bank that goes away for instance, fails with
+`PartialTriageError`: it gives the cause and how many images the bank confirmed.
+Applying the same triage again finishes it, and puts back the verdicts of the
+triage on images judged otherwise in between.
+
+A reason becomes the note of an image only when that image has none. `triage`
+reads the image again just before it writes a reason, but the bank cannot write a
+note on the condition that there is none: a note written in the instant between
+the two is replaced, and stays in the history. The `summary` and the `steps` are
 for whoever decides on a proposed triage: herrscher keeps them with the proposal
 and shows them, and the bank never receives them.
 
 A page of `search` ends with `next`, the place where it stopped, and `--after`
 takes it to give the page that follows. An image added, or taken out of the
 filter by a verdict, between two pages neither repeats nor hides another one. Only
-the first page gives `total`.
+the first page gives `total`. A later page that ends exactly with the last image
+still gives a `next`, and the page it leads to is empty. When a page would weigh
+more than 64 MiB, it comes back with fewer images than asked, and a `next`.
 
 ## Who the history names
 
@@ -79,5 +90,6 @@ a second bank, served on its own socket, for images an agent must not see.
 
 ## Development
 
-`scripts/check.sh` is the local quality gate. It needs Go 1.27 and runs the same
-checks as the continuous integration.
+`scripts/check.sh` is the local quality gate. It needs Go 1.27 and runs the
+checks of the `book` job of the continuous integration. The `windows` job, which
+runs the tests on Windows, has no local equivalent.

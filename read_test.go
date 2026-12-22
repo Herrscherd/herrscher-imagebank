@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,12 +164,66 @@ func TestThePagesOfASearchHoldWhileTheBankChanges(t *testing.T) {
 	}
 }
 
-func TestASelectionWithoutAnEndIsRefusedAfter50000Images(t *testing.T) {
+func TestASelectionIsReadUpTo50000Images(t *testing.T) {
+	view := answered[overview](t.Context(), t, served(t, &fakeBank{flood: 50_000}), operationOverview, callOf(t, operationOverview, "", nil))
+	if view.Total != 50_000 {
+		t.Errorf("%d images counted, want 50,000", view.Total)
+	}
+	_, err := served(t, &fakeBank{flood: 50_001}).Run(t.Context(), operationOverview, callOf(t, operationOverview, "", nil))
+	if !errors.Is(err, ErrBankTooLarge) {
+		t.Errorf("one image more: error = %v, want ErrBankTooLarge", err)
+	}
+}
+
+func TestAPageTooHeavyIsAskedAgainWithFewerImages(t *testing.T) {
+	fake := &fakeBank{lightest: 250}
+	for id := range int64(600) {
+		fake.entries = append(fake.entries, sprite(id+1, "game/heroes", "a knight"))
+	}
+	instance := served(t, fake)
+	view := answered[overview](t.Context(), t, instance, operationOverview, callOf(t, operationOverview, "", nil))
+	if view.Total != 600 || fake.lists != 4 {
+		t.Errorf("%d images in %d requests, want 600 in 4: one too heavy, then 250, 250 and 100", view.Total, fake.lists)
+	}
+	page := answered[searchAnswer](t.Context(), t, instance, operationSearch, callOf(t, operationSearch, "", map[string]string{paramLimit: "500"}))
+	if len(page.Entries) != 250 || nextOf(&page) != cursorOf(&page.Entries[249]) {
+		t.Errorf("%d images then %q, want 250 and where they stop", len(page.Entries), nextOf(&page))
+	}
+}
+
+func TestAPageThatContradictsItselfIsRefused(t *testing.T) {
 	fake := gallery()
-	fake.endless = true
-	_, err := served(t, fake).Run(t.Context(), operationOverview, callOf(t, operationOverview, "", nil))
-	if !errors.Is(err, ErrBankTooLarge) || fake.lists*walkPageSize != 50_000 {
-		t.Errorf("error = %v after %d pages, want ErrBankTooLarge after 50,000 images", err, fake.lists)
+	instance := served(t, fake)
+	for name, page := range map[string]map[string]any{
+		"no entries":             {"total": 1, "next": nil},
+		"a next without entries": {"entries": []entry{}, "total": 1, "next": "1.1"},
+		"no total":               {"entries": []entry{}, "next": nil},
+	} {
+		fake.page = page
+		if _, err := instance.Run(t.Context(), operationSearch, callOf(t, operationSearch, "", nil)); !errors.Is(err, ErrResponseInvalid) {
+			t.Errorf("%s: error = %v, want ErrResponseInvalid", name, err)
+		}
+	}
+}
+
+func TestAPageThatGivesEveryImageHasNoNext(t *testing.T) {
+	answer := answered[searchAnswer](t.Context(), t, served(t, gallery()), operationSearch, callOf(t, operationSearch, "", map[string]string{paramLimit: "5"}))
+	if len(answer.Entries) != 5 || answer.Next != nil {
+		t.Errorf("%d images then %q, want 5 and nothing after", len(answer.Entries), nextOf(&answer))
+	}
+}
+
+func TestFindReadsEveryTextWithoutItsCase(t *testing.T) {
+	fake := gallery()
+	fake.entries[0].Generation.Negative = "blurry hands"
+	fake.entries[1].Name = "ΟΔΟΣ"
+	fake.entries[2].Name = "İstanbul"
+	instance := served(t, fake)
+	for find, want := range map[string]int64{"BLURRY": 5, "οδος": 4, "οδοσ": 4, "i\u0307stanbul": 3, "İSTANBUL": 3} {
+		answer := answered[searchAnswer](t.Context(), t, instance, operationSearch, callOf(t, operationSearch, "", map[string]string{paramFind: find}))
+		if got := idsOf(answer.Entries); !slices.Equal(got, []int64{want}) {
+			t.Errorf("%q: %v, want %d alone", find, got, want)
+		}
 	}
 }
 
@@ -216,6 +271,9 @@ func TestSearchRefusesAValueItCannotRead(t *testing.T) {
 		paramOrder:      {paramOrder: "random"},
 		paramSource:     {paramSource: "drawn"},
 		paramCollection: {paramCollection: "icons"},
+		paramProject:    {paramProject: "Game"},
+		paramGenerator:  {paramGenerator: "pixel lab"},
+		paramTag:        {paramTag: strings.Repeat("a", 65)},
 	} {
 		_, err := instance.Run(t.Context(), operationSearch, callOf(t, operationSearch, "", values))
 		if refused, isValue := errors.AsType[*ValueError](err); !isValue || refused.Param != param {
@@ -244,6 +302,15 @@ func TestShowFindsTheSamePromptPastTheFirstPage(t *testing.T) {
 	detail := answered[entryDetail](t.Context(), t, served(t, fake), operationShow, callOf(t, operationShow, "", values))
 	if near := idsOf(detail.Near); !slices.Equal(near, []int64{1}) {
 		t.Errorf("near = %v, want 1, on the second page of the selection", near)
+	}
+}
+
+func TestShowFindsTheSamePromptWhenItIsLongerThanASearch(t *testing.T) {
+	prompt := "a" + strings.Repeat("é", 1000)
+	fake := &fakeBank{entries: []entry{sprite(1, "game/heroes", prompt), sprite(2, "game/heroes", prompt+"!"), sprite(3, "game/heroes", prompt)}}
+	detail := answered[entryDetail](t.Context(), t, served(t, fake), operationShow, callOf(t, operationShow, "", map[string]string{paramEntry: "3"}))
+	if near := idsOf(detail.Near); !slices.Equal(near, []int64{1}) {
+		t.Errorf("near = %v, want 1 alone", near)
 	}
 }
 
@@ -278,6 +345,15 @@ func TestContentAndFetchGiveTheBytesOfAnImage(t *testing.T) {
 	}
 }
 
+func TestContentRefusesAFileThatIsNotAnImage(t *testing.T) {
+	fake := gallery()
+	fake.kind = "text/html"
+	_, err := served(t, fake).Run(t.Context(), operationContent, callOf(t, operationContent, "", map[string]string{paramHash: hashOfID(5)}))
+	if !errors.Is(err, ErrResponseInvalid) {
+		t.Errorf("error = %v, want ErrResponseInvalid", err)
+	}
+}
+
 func TestAHashThatIsNotOneNeverReachesTheBank(t *testing.T) {
 	instance := served(t, gallery())
 	for _, hash := range []string{"", "5a", "../../entries/5", hashOfID(5)[1:] + "Z"} {
@@ -303,10 +379,13 @@ func TestEachRefusalOfTheBankHasItsOwnError(t *testing.T) {
 			t.Errorf("status %d: error = %v, want %v", status, err, want)
 		}
 	}
-	fake.status, fake.reason = http.StatusBadRequest, "the tag is empty"
-	_, err := instance.Run(t.Context(), operationOverview, callOf(t, operationOverview, "", nil))
-	if refused, isRefused := errors.AsType[*RefusalError](err); !isRefused || refused.Reason != fake.reason || refused.Status != fake.status {
-		t.Errorf("error = %v, want the reason of the bank", err)
+	fake.reason = "the tag is empty"
+	for _, status := range []int{http.StatusBadRequest, http.StatusTemporaryRedirect} {
+		fake.status = status
+		_, err := instance.Run(t.Context(), operationOverview, callOf(t, operationOverview, "", nil))
+		if refused, isRefused := errors.AsType[*RefusalError](err); !isRefused || refused.Reason != fake.reason || refused.Status != status {
+			t.Errorf("status %d: error = %v, want the reason of the bank", status, err)
+		}
 	}
 }
 

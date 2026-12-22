@@ -43,6 +43,7 @@ func TestTheJournalNamesWhoeverRunsTheCall(t *testing.T) {
 	for principal, want := range map[string]string{
 		"": "shan", "local": "shan", "device:phone": "shan",
 		"session:pixel": "agent:pixel", "session:forêt noire": "agent:for-t-noire", "discord:42": "discord:42",
+		"session:" + strings.Repeat("a", 65): "agent:" + strings.Repeat("a", 64),
 	} {
 		if got := actorOf(principal, "shan"); got != want {
 			t.Errorf("%q: %q, want %q", principal, got, want)

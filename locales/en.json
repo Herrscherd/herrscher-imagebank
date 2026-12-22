@@ -52,7 +52,7 @@
   {
     "id": "images.op.triage",
     "description": "Help of the operation images triage",
-    "other": "give a verdict, a reason and tags to the images of a lot, all at once"
+    "other": "give a verdict, a reason and tags to the images of a lot, one image after the other"
   },
   {
     "id": "images.param.bank",
@@ -247,17 +247,17 @@
   {
     "id": "images.error.response_too_large",
     "description": "Error text of the image bank connector",
-    "other": "The image bank answered more than this call accepts. Ask for fewer images."
+    "other": "The image bank answered more than this call accepts."
   },
   {
     "id": "images.error.bank_too_large",
     "description": "Error text of the image bank connector",
-    "other": "The selection holds more images than one call reads. Choose a project or a collection."
+    "other": "The selection holds more than 50,000 images, the most one call reads. A search takes a project or a collection to hold fewer."
   },
   {
     "id": "images.error.name_taken",
     "description": "Error text of the image bank connector",
-    "other": "This lot already holds an image of that name."
+    "other": "This lot already holds an image of that name, or of one that reads the same: upper and lower case do not count."
   },
   {
     "id": "images.error.image_format",
@@ -277,7 +277,12 @@
   {
     "id": "images.error.generator_missing",
     "description": "Error text of the image bank connector",
-    "other": "Name the generator: a prompt, a model, a seed or a size needs one."
+    "other": "Name the generator: a prompt, a negative prompt, a model, a seed or a size needs one."
+  },
+  {
+    "id": "images.error.written_unread",
+    "description": "Error text of the image bank connector",
+    "other": "The change was written, but the image could not be read again. Show it to see where it stands."
   },
   {
     "id": "images.error.socket_setting",
@@ -307,7 +312,7 @@
   {
     "id": "images.error.partial_triage",
     "description": "Error text of the image bank connector",
-    "other": "The triage stopped after {{.Written}} of {{.Asked}} images. Apply it again to finish it."
+    "other": "The triage stopped, {{.Written}} of {{.Asked}} images confirmed written: {{.Cause}}. Once the cause is gone, apply it again to finish it."
   },
   {
     "id": "images.ui.rail",

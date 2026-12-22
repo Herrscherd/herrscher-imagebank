@@ -52,7 +52,7 @@
   {
     "id": "images.op.triage",
     "description": "Help of the operation images triage",
-    "other": "donner un verdict, une raison et des tags aux images d'un lot, en une fois"
+    "other": "donner un verdict, une raison et des tags aux images d'un lot, une image après l'autre"
   },
   {
     "id": "images.param.bank",
@@ -247,17 +247,17 @@
   {
     "id": "images.error.response_too_large",
     "description": "Error text of the image bank connector",
-    "other": "La banque d'images a répondu plus que cet appel n'accepte. Demande moins d'images."
+    "other": "La banque d'images a répondu plus que cet appel n'accepte."
   },
   {
     "id": "images.error.bank_too_large",
     "description": "Error text of the image bank connector",
-    "other": "La sélection tient plus d'images qu'un appel n'en lit. Choisis un projet ou une collection."
+    "other": "La sélection tient plus de 50 000 images, le plus qu'un appel lise. Une recherche prend un projet ou une collection pour en tenir moins."
   },
   {
     "id": "images.error.name_taken",
     "description": "Error text of the image bank connector",
-    "other": "Ce lot tient déjà une image de ce nom."
+    "other": "Ce lot tient déjà une image de ce nom, ou d'un nom qui se lit pareil : majuscules et minuscules ne comptent pas."
   },
   {
     "id": "images.error.image_format",
@@ -277,7 +277,12 @@
   {
     "id": "images.error.generator_missing",
     "description": "Error text of the image bank connector",
-    "other": "Nomme le générateur : un prompt, un modèle, une graine ou une taille en demande un."
+    "other": "Nomme le générateur : un prompt, un prompt négatif, un modèle, une graine ou une taille en demande un."
+  },
+  {
+    "id": "images.error.written_unread",
+    "description": "Error text of the image bank connector",
+    "other": "Le changement est écrit, mais l'image n'a pas pu être relue. Montre-la pour voir où elle en est."
   },
   {
     "id": "images.error.socket_setting",
@@ -307,7 +312,7 @@
   {
     "id": "images.error.partial_triage",
     "description": "Error text of the image bank connector",
-    "other": "Le tri s'est arrêté après {{.Written}} images sur {{.Asked}}. Applique-le de nouveau pour le finir."
+    "other": "Le tri s'est arrêté, {{.Written}} images sur {{.Asked}} confirmées écrites : {{.Cause}}. Une fois la cause levée, applique-le de nouveau pour le finir."
   },
   {
     "id": "images.ui.rail",

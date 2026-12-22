@@ -160,8 +160,12 @@ func (r *searchRequest) reaches(item *entry) bool {
 	return !r.oldest || !r.after.isSet() || item.position().isNewerThan(r.after)
 }
 
-func mentions(item *entry, lowered string) bool {
-	if strings.HasPrefix(item.Image.Hash, lowered) {
+func caseFolded(text string) string {
+	return strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(text, "İ", "i\u0307"), "ς", "σ"))
+}
+
+func mentions(item *entry, folded string) bool {
+	if strings.HasPrefix(item.Image.Hash, folded) {
 		return true
 	}
 	texts := append([]string{item.Name, item.Annotation.Note, item.prompt()}, item.Annotation.Tags...)
@@ -169,7 +173,7 @@ func mentions(item *entry, lowered string) bool {
 		texts = append(texts, item.Generation.Negative)
 	}
 	return slices.ContainsFunc(texts, func(text string) bool {
-		return strings.Contains(strings.ToLower(text), lowered)
+		return strings.Contains(caseFolded(text), folded)
 	})
 }
 
@@ -182,7 +186,11 @@ type searchAnswer struct {
 func searchOf(call contracts.OperationCall) (searchRequest, error) {
 	request := searchRequest{filters: url.Values{}}
 	for _, name := range []string{paramProject, paramCollection, paramGenerator, paramTag} {
-		if value, given := call.Value(name); given && value != "" {
+		value, err := slugOf(call, name)
+		if err != nil {
+			return searchRequest{}, err
+		}
+		if value != "" {
 			request.filters.Set(name, value)
 		}
 	}
@@ -197,7 +205,7 @@ func searchOf(call contracts.OperationCall) (searchRequest, error) {
 		request.filters.Set(paramStatus, string(status))
 	}
 	find, _ := call.Value(paramFind)
-	request.find = strings.ToLower(strings.TrimSpace(find))
+	request.find = caseFolded(strings.TrimSpace(find))
 	return request, errors.Join(request.takeChoices(call), request.takeNumbers(call), request.takeCursor(call))
 }
 
@@ -262,16 +270,15 @@ func search(ctx context.Context, source *bank, call contracts.OperationCall) (co
 }
 
 func (b *bank) searchPage(ctx context.Context, request *searchRequest) (searchAnswer, error) {
-	request.filters.Set(paramLimit, strconv.Itoa(request.limit))
-	page, err := b.page(ctx, request.filters)
+	page, err := b.page(ctx, request.filters, request.limit)
 	if err != nil {
 		return searchAnswer{}, err
 	}
-	if page.Entries == nil || page.Total == nil && !request.after.isSet() {
+	if page.Total == nil && !request.after.isSet() {
 		return searchAnswer{}, ErrResponseInvalid
 	}
 	answer := searchAnswer{Entries: page.Entries, Total: page.Total}
-	if page.Next != "" {
+	if !page.isComplete() {
 		answer.Next = &page.Next
 	}
 	return answer, nil

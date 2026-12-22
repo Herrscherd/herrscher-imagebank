@@ -1,6 +1,7 @@
 package imagebank
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -29,10 +31,12 @@ var (
 	// ErrNothingToChange reports a call that names no change.
 	ErrNothingToChange = errors.New("the call names nothing to change")
 	// ErrGeneratorMissing reports how an image was made without naming the generator that made it.
-	ErrGeneratorMissing = errors.New("the generator is missing: a prompt, a model, a seed or a size needs one")
+	ErrGeneratorMissing = errors.New("the generator is missing: a prompt, a negative prompt, a model, a seed or a size needs one")
+	// ErrWrittenUnread reports a change that was written to an image the bank then failed to give back.
+	ErrWrittenUnread = errors.New("the change was written, the image could not be read again")
 )
 
-// PartialTriageError reports a triage that stopped after its first changes were written.
+// PartialTriageError reports a triage that stopped after the bank confirmed its first changes, the one in flight being unknown when its answer was lost.
 type PartialTriageError struct {
 	Written int
 	Asked   int
@@ -40,7 +44,7 @@ type PartialTriageError struct {
 }
 
 func (e *PartialTriageError) Error() string {
-	return fmt.Sprintf("the triage stopped after %d of %d images: %v", e.Written, e.Asked, e.Cause)
+	return fmt.Sprintf("the triage stopped, %d of %d images confirmed written: %v", e.Written, e.Asked, e.Cause)
 }
 
 func (e *PartialTriageError) Unwrap() error {
@@ -70,7 +74,15 @@ func annotate(ctx context.Context, target *bank, call contracts.OperationCall) (
 	if err := target.annotate(ctx, number, target.actor(ctx), &change); err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return target.detail(ctx, number)
+	return target.detailAfterWrite(ctx, number)
+}
+
+func (b *bank) detailAfterWrite(ctx context.Context, number int64) (contracts.OperationOutput, error) {
+	shown, err := b.detail(ctx, number)
+	if err != nil {
+		return contracts.OperationOutput{}, fmt.Errorf("%w: %w", ErrWrittenUnread, afterWrite(err))
+	}
+	return shown, nil
 }
 
 func changeOf(call contracts.OperationCall) (annotationChange, error) {
@@ -89,15 +101,16 @@ func changeOf(call contracts.OperationCall) (annotationChange, error) {
 		}
 		change.Rating = &rating
 	}
-	if note, given := call.Value(paramNote); given {
+	note, noteErr := textOf(call, paramNote)
+	if _, given := call.Value(paramNote); given {
 		change.Note = &note
 	}
-	if tag, given := call.Value(paramTag); given {
-		change.TagsAdd = []string{tag}
+	added, addedErr := tagsOf(call, paramTag)
+	removed, removedErr := tagsOf(call, paramUntag)
+	if err := cmp.Or(noteErr, addedErr, removedErr); err != nil {
+		return annotationChange{}, err
 	}
-	if tag, given := call.Value(paramUntag); given {
-		change.TagsRemove = []string{tag}
-	}
+	change.TagsAdd, change.TagsRemove = added, removed
 	if change.isEmpty() {
 		return annotationChange{}, ErrNothingToChange
 	}
@@ -152,20 +165,19 @@ func nameOf(call contracts.OperationCall) (string, error) {
 }
 
 func isUnnameable(letter rune) bool {
-	return letter == '/' || unicode.In(letter, unicode.Cc, unicode.Cf)
+	return letter == '/' || unicode.In(letter, unicode.Cc, unicode.Cf) && !unicode.Is(unicode.Join_Control, letter)
 }
 
 func generationOf(call contracts.OperationCall, principal string) (generation, error) {
-	var made generation
-	described := false
-	for name, field := range map[string]*string{
-		paramGenerator: &made.Generator, paramModel: &made.Model, paramPrompt: &made.Prompt, paramNegative: &made.Negative,
-	} {
-		if value, given := call.Value(name); given && value != "" {
-			*field = value
-			described = true
-		}
+	generator, generatorErr := slugOf(call, paramGenerator)
+	prompt, promptErr := textOf(call, paramPrompt)
+	negative, negativeErr := textOf(call, paramNegative)
+	if err := cmp.Or(generatorErr, promptErr, negativeErr); err != nil {
+		return generation{}, err
 	}
+	model, _ := call.Value(paramModel)
+	made := generation{Generator: generator, Model: model, Prompt: prompt, Negative: negative}
+	described := made.Model != "" || made.Prompt != "" || made.Negative != ""
 	if raw, given := call.Value(paramSeed); given {
 		seed, err := strconv.ParseInt(raw, decimalBase, wideBits)
 		if err != nil {
@@ -227,23 +239,27 @@ func triage(ctx context.Context, target *bank, call contracts.OperationCall) (co
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	notes, err := target.notesOf(ctx, place)
+	held, err := target.annotationsOf(ctx, place)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	for index := range changes {
-		if _, held := notes[changes[index].ID]; !held {
+		judged, isHeld := held[changes[index].ID]
+		if !isHeld {
 			return contracts.OperationOutput{}, ErrOutsideLot
+		}
+		if judged.tagsWith(changes[index].Tags) > maxTagsPerImage {
+			return contracts.OperationOutput{}, &ValueError{Param: paramChanges}
 		}
 	}
 	answer := triageAnswer{Lot: place.String()}
 	for index := range changes {
 		proposed := &changes[index]
-		if err := target.annotate(ctx, proposed.ID, actor, proposed.over(notes[proposed.ID])); err != nil {
+		if err := target.judge(ctx, actor, proposed, held[proposed.ID].Note); err != nil {
 			if answer.Changed == 0 {
 				return contracts.OperationOutput{}, err
 			}
-			return contracts.OperationOutput{}, &PartialTriageError{Written: answer.Changed, Asked: len(changes), Cause: err}
+			return contracts.OperationOutput{}, &PartialTriageError{Written: answer.Changed, Asked: len(changes), Cause: afterWrite(err)}
 		}
 		answer.Changed++
 		answer.Counts.add(proposed.Status)
@@ -251,12 +267,22 @@ func triage(ctx context.Context, target *bank, call contracts.OperationCall) (co
 	return contracts.OperationOutput{Data: answer}, nil
 }
 
-func (c *proposedChange) over(note string) *annotationChange {
-	change := &annotationChange{Status: c.Status, TagsAdd: c.Tags}
-	if reason := strings.TrimSpace(c.Reason); note == "" && reason != "" {
-		change.Note = &reason
+func (b *bank) judge(ctx context.Context, actor string, proposed *proposedChange, note string) error {
+	change := annotationChange{Status: proposed.Status, TagsAdd: proposed.Tags}
+	if reason := proposed.note(); note == "" && reason != "" {
+		current, err := b.entry(ctx, proposed.ID)
+		if err != nil {
+			return err
+		}
+		if current.Annotation.Note == "" {
+			change.Note = &reason
+		}
 	}
-	return change
+	return b.annotate(ctx, proposed.ID, actor, &change)
+}
+
+func (c *proposedChange) note() string {
+	return strings.TrimSpace(c.Reason)
 }
 
 func (b *bank) triageActor(ctx context.Context, call contracts.OperationCall) (string, error) {
@@ -270,18 +296,18 @@ func (b *bank) triageActor(ctx context.Context, call contracts.OperationCall) (s
 	return actorOf(sessionPrefix+author, b.owner), nil
 }
 
-func (b *bank) notesOf(ctx context.Context, place lot) (map[int64]string, error) {
-	notes := make(map[int64]string)
+func (b *bank) annotationsOf(ctx context.Context, place lot) (map[int64]annotation, error) {
+	held := make(map[int64]annotation)
 	err := b.walk(ctx, url.Values{paramProject: {place.project}, paramCollection: {place.collection}}, func(item *entry) {
-		notes[item.ID] = item.Annotation.Note
+		held[item.ID] = item.Annotation
 	})
-	return notes, err
+	return held, err
 }
 
 func proposedChanges(call contracts.OperationCall) ([]proposedChange, error) {
 	raw, _ := call.Value(paramChanges)
-	var changes []proposedChange
-	if err := json.Unmarshal([]byte(raw), &changes); err != nil {
+	changes, err := decodedChanges(raw)
+	if err != nil {
 		return nil, &ValueError{Param: paramChanges}
 	}
 	if len(changes) == 0 {
@@ -293,12 +319,30 @@ func proposedChanges(call contracts.OperationCall) ([]proposedChange, error) {
 	seen := make(map[int64]bool, len(changes))
 	for index := range changes {
 		change := &changes[index]
-		if change.ID <= 0 || seen[change.ID] || !change.decides() {
+		if change.ID <= 0 || seen[change.ID] || !change.isWritable() {
 			return nil, &ValueError{Param: paramChanges}
 		}
 		seen[change.ID] = true
 	}
 	return changes, nil
+}
+
+func decodedChanges(raw string) ([]proposedChange, error) {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var changes []proposedChange
+	if err := decoder.Decode(&changes); err != nil {
+		return nil, err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, &ValueError{Param: paramChanges}
+	}
+	return changes, nil
+}
+
+func (c *proposedChange) isWritable() bool {
+	return c.decides() && len(c.note()) <= maxTextBytes && len(c.Tags) <= maxTagsPerChange &&
+		!slices.ContainsFunc(c.Tags, func(tag string) bool { return !isSlug(tag) })
 }
 
 func (c *proposedChange) decides() bool {

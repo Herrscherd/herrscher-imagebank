@@ -44,6 +44,13 @@ const (
 	sizeBits    = 32
 	decimalBase = 10
 	wideBits    = 64
+
+	maxSlugLength      = 64
+	maxTextBytes       = 64 << 10
+	maxTagsPerChange   = 256
+	maxTagsPerImage    = 1024
+	slugLetters        = "abcdefghijklmnopqrstuvwxyz0123456789"
+	slugLettersAndMark = slugLetters + "-_."
 )
 
 // ValueError reports a parameter whose value the operation does not take.
@@ -92,6 +99,38 @@ func hashOf(call contracts.OperationCall) (string, error) {
 	return hash, nil
 }
 
+func isSlug(name string) bool {
+	return name != "" && len(name) <= maxSlugLength &&
+		strings.Contains(slugLetters, name[:1]) && strings.Trim(name, slugLettersAndMark) == ""
+}
+
+func slugOf(call contracts.OperationCall, name string) (string, error) {
+	value, given := call.Value(name)
+	if given && value != "" && !isSlug(value) {
+		return "", &ValueError{Param: name}
+	}
+	return value, nil
+}
+
+func textOf(call contracts.OperationCall, name string) (string, error) {
+	value, _ := call.Value(name)
+	if len(value) > maxTextBytes {
+		return "", &ValueError{Param: name}
+	}
+	return value, nil
+}
+
+func tagsOf(call contracts.OperationCall, name string) ([]string, error) {
+	tag, given := call.Value(name)
+	if !given {
+		return []string{}, nil
+	}
+	if !isSlug(tag) {
+		return nil, &ValueError{Param: name}
+	}
+	return []string{tag}, nil
+}
+
 type lot struct {
 	project    string
 	collection string
@@ -99,7 +138,7 @@ type lot struct {
 
 func lotOf(call contracts.OperationCall) (lot, error) {
 	project, collection, split := strings.Cut(call.Path(paramLot).String(), "/")
-	if !split || project == "" || collection == "" || strings.Contains(collection, "/") {
+	if !split || !isSlug(project) || !isSlug(collection) {
 		return lot{}, &ValueError{Param: paramLot}
 	}
 	return lot{project: project, collection: collection}, nil

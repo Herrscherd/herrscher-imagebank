@@ -87,6 +87,36 @@ func TestStoreRefusesAPromptWithoutItsGenerator(t *testing.T) {
 	}
 }
 
+func TestAWriteTheBankWouldRefuseIsNeverSent(t *testing.T) {
+	fake := gallery()
+	instance := served(t, fake)
+	tooLong := strings.Repeat("a", 65_537)
+	for _, refused := range []struct {
+		operation string
+		lot       string
+		param     string
+		values    map[string]string
+	}{
+		{operationAnnotate, knightLot, paramTag, map[string]string{paramEntry: "5", paramTag: "Red Knight"}},
+		{operationAnnotate, knightLot, paramUntag, map[string]string{paramEntry: "5", paramUntag: ""}},
+		{operationAnnotate, knightLot, paramNote, map[string]string{paramEntry: "5", paramNote: tooLong}},
+		{operationStore, "Game/heroes", paramLot, nil},
+		{operationStore, "game/-heroes", paramLot, nil},
+		{operationStore, knightLot, paramGenerator, map[string]string{paramGenerator: "Pixel Lab"}},
+		{operationStore, knightLot, paramPrompt, map[string]string{paramGenerator: "pixellab", paramPrompt: tooLong}},
+		{operationStore, knightLot, paramNegative, map[string]string{paramGenerator: "pixellab", paramNegative: tooLong}},
+		{operationStore, knightLot, paramSize, map[string]string{paramGenerator: "pixellab", paramSize: "0"}},
+	} {
+		_, err := instance.Run(t.Context(), refused.operation, callOf(t, refused.operation, refused.lot, refused.values))
+		if value, isValue := errors.AsType[*ValueError](err); !isValue || value.Param != refused.param {
+			t.Errorf("%s: error = %v, want --%s refused", refused.operation, err, refused.param)
+		}
+	}
+	if len(fake.writes) != 0 {
+		t.Errorf("writes = %+v, want none", fake.writes)
+	}
+}
+
 func TestTriageKeepsANoteThatIsAlreadyThere(t *testing.T) {
 	fake := gallery()
 	fake.entries[0].Annotation.Note = "mine"
@@ -132,7 +162,7 @@ func TestATriageSignedByNobodyIsRefused(t *testing.T) {
 
 func TestStoreRefusesANameTheLotAlreadyHolds(t *testing.T) {
 	fake := gallery()
-	_, err := served(t, fake).Run(t.Context(), operationStore, callOf(t, operationStore, knightLot, map[string]string{paramName: "sprite-5"}))
+	_, err := served(t, fake).Run(t.Context(), operationStore, callOf(t, operationStore, knightLot, map[string]string{paramName: "Sprite-5"}))
 	if !errors.Is(err, ErrNameTaken) || len(fake.writes) != 0 {
 		t.Errorf("error = %v with %d writes, want the name refused", err, len(fake.writes))
 	}
@@ -150,9 +180,10 @@ func TestStoreRefusesANameTheBankDoesNotTake(t *testing.T) {
 	if len(fake.writes) != 0 {
 		t.Errorf("writes = %+v, want none", fake.writes)
 	}
-	longest := strings.Repeat("é", 200)
-	if stored := answered[entry](t.Context(), t, instance, operationStore, callOf(t, operationStore, knightLot, map[string]string{paramName: longest})); stored.Name != longest {
-		t.Errorf("stored as %q, want the 200 characters given", stored.Name)
+	for _, name := range []string{strings.Repeat("é", 200), "نامه\u200cای"} {
+		if stored := answered[entry](t.Context(), t, instance, operationStore, callOf(t, operationStore, knightLot, map[string]string{paramName: name})); stored.Name != name {
+			t.Errorf("stored as %q, want %q", stored.Name, name)
+		}
 	}
 }
 
@@ -195,6 +226,67 @@ func TestStoreTakesAFileUpTo32MiB(t *testing.T) {
 	}
 }
 
+func TestTriageKeepsANoteWrittenWhileItRuns(t *testing.T) {
+	fake := gallery()
+	fake.written = func() {
+		fake.entries[1].Annotation.Note = "mine"
+		fake.written = nil
+	}
+	answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
+		paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"reject","reason":"blurry"}]`,
+	}))
+	if held := fake.entries[1].Annotation; held.Note != "mine" || held.Status != verdictReject {
+		t.Errorf("annotation = %+v, want the note of the owner and the verdict of the triage", held)
+	}
+}
+
+func TestAWriteThatReachedTheBankIsNeverReportedUnsent(t *testing.T) {
+	for name, want := range map[string]struct {
+		fake      fakeBank
+		operation string
+		values    map[string]string
+		isPartial bool
+		cause     error
+	}{
+		"a triage whose bank leaves after one image": {
+			fakeBank{leaving: true}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"keep"}]`}, true, ErrBankUnreachable,
+		},
+		"a triage whose second answer is cut": {
+			fakeBank{cutAt: 2}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"keep"}]`}, true, ErrBankUnreachable,
+		},
+		"a triage whose first answer is cut": {
+			fakeBank{cutAt: 1}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"}]`}, false, ErrBankUnreachable,
+		},
+		"an annotation whose bank leaves": {
+			fakeBank{leaving: true}, operationAnnotate, map[string]string{paramEntry: "5", paramStatus: "keep"}, false, ErrWrittenUnread,
+		},
+		"an annotation whose answer is cut": {
+			fakeBank{cutAt: 1}, operationAnnotate, map[string]string{paramEntry: "5", paramStatus: "keep"}, false, ErrBankUnreachable,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := want.fake
+			fake.entries = gallery().entries
+			_, err := served(t, &fake).Run(t.Context(), want.operation, callOf(t, want.operation, knightLot, want.values))
+			if !errors.Is(err, want.cause) || errors.Is(err, contracts.ErrConnectorUnsent) {
+				t.Errorf("error = %v, want %v and never that nothing was sent", err, want.cause)
+			}
+			if partial, isPartial := errors.AsType[*PartialTriageError](err); isPartial != want.isPartial || isPartial && partial.Written != 1 {
+				t.Errorf("error = %v, partial %t, want %t with 1 image", err, isPartial, want.isPartial)
+			}
+		})
+	}
+}
+
+func TestATriageRefusedAtItsFirstImageIsNotPartial(t *testing.T) {
+	fake := gallery()
+	fake.refuseAt = 1
+	_, err := served(t, fake).Run(t.Context(), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{paramChanges: `[{"id":5,"status":"keep"}]`}))
+	if _, isPartial := errors.AsType[*PartialTriageError](err); isPartial || !errors.Is(err, ErrBankBusy) {
+		t.Errorf("error = %v, want the bank busy and nothing written", err)
+	}
+}
+
 func TestATriageStoppedHalfwaySaysHowFarItWent(t *testing.T) {
 	fake := gallery()
 	fake.refuseAt = 2
@@ -215,8 +307,17 @@ func keepAll(images int) string {
 	return "[" + strings.Join(changes, ",") + "]"
 }
 
+func numbered(count int) []string {
+	names := make([]string, 0, count)
+	for number := range count {
+		names = append(names, fmt.Sprintf("tag-%d", number))
+	}
+	return names
+}
+
 func TestTriageRefusesChangesItCannotApply(t *testing.T) {
 	fake := gallery()
+	fake.entries[1].Annotation.Tags = numbered(1024)
 	instance := served(t, fake)
 	if _, err := instance.Run(t.Context(), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{paramChanges: "[]"})); !errors.Is(err, ErrNothingToChange) {
 		t.Errorf("no change: error = %v, want ErrNothingToChange", err)
@@ -224,7 +325,12 @@ func TestTriageRefusesChangesItCannotApply(t *testing.T) {
 	for name, changes := range map[string]string{
 		"not JSON": "keep 5", "unreviewed": `[{"id":5,"status":"unreviewed"}]`,
 		"no verdict": `[{"id":5}]`, "twice the same image": `[{"id":5,"status":"keep"},{"id":5,"status":"reject"}]`,
-		"too many": keepAll(maxChanges + 1),
+		"too many": keepAll(maxChanges + 1), "a second list": `[{"id":5,"status":"keep"}] []`,
+		"a field that is not read":      `[{"id":5,"status":"keep","note":"sharp"}]`,
+		"a tag that is not one":         `[{"id":2,"status":"keep"},{"id":5,"status":"keep","tags":["Red Knight"]}]`,
+		"a reason above 64 KiB":         `[{"id":5,"status":"keep"},{"id":4,"status":"keep","reason":"` + strings.Repeat("a", 65_537) + `"}]`,
+		"more than 256 tags":            `[{"id":5,"status":"keep","tags":["` + strings.Join(numbered(257), `","`) + `"]}]`,
+		"more tags than an image holds": `[{"id":5,"status":"keep"},{"id":4,"status":"keep","tags":["one-more"]}]`,
 	} {
 		_, err := instance.Run(t.Context(), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{paramChanges: changes}))
 		if refused, isValue := errors.AsType[*ValueError](err); !isValue || refused.Param != paramChanges {

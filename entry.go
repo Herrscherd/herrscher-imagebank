@@ -2,6 +2,7 @@ package imagebank
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -67,6 +68,12 @@ type annotation struct {
 	UpdatedAt string   `json:"updated_at"`
 }
 
+func (a *annotation) tagsWith(added []string) int {
+	tags := slices.Concat(a.Tags, added)
+	slices.Sort(tags)
+	return len(slices.Compact(tags))
+}
+
 type entry struct {
 	ID         int64       `json:"id"`
 	Project    string      `json:"project"`
@@ -110,6 +117,16 @@ type entryPage struct {
 	Entries []entry `json:"entries"`
 	Total   *int    `json:"total"`
 	Next    string  `json:"next"`
+
+	limit int
+}
+
+func (p *entryPage) isInvalid() bool {
+	return p.Entries == nil || p.Next != "" && len(p.Entries) == 0
+}
+
+func (p *entryPage) isComplete() bool {
+	return p.Next == "" || p.Total != nil && *p.Total <= len(p.Entries)
 }
 
 type annotationChange struct {

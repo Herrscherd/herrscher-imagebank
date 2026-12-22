@@ -62,8 +62,11 @@ func withMessage(err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, ErrWrittenUnread) {
+		return &messageError{cause: err, key: "images.error.written_unread"}
+	}
 	if partial, isPartial := errors.AsType[*PartialTriageError](err); isPartial {
-		return &messageError{cause: err, key: keyPartialTriage, params: map[string]any{"Written": partial.Written, "Asked": partial.Asked}}
+		return &messageError{cause: err, key: keyPartialTriage, params: map[string]any{"Written": partial.Written, "Asked": partial.Asked, "Cause": partial.Cause.Error()}}
 	}
 	if refused, isRefused := errors.AsType[*RefusalError](err); isRefused {
 		return &messageError{cause: err, key: keyRefused, params: map[string]any{"Reason": refused.Reason}}

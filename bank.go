@@ -29,7 +29,7 @@ const (
 	maxRefusalBytes  = 64 << 10
 	maxImageBytes    = 32 << 20
 	walkPageSize     = 500
-	maxWalkPages     = 100
+	maxWalkImages    = 50_000
 )
 
 var (
@@ -158,6 +158,13 @@ func unreachable(ctx context.Context, cause error) error {
 	return ErrBankUnreachable
 }
 
+func afterWrite(cause error) error {
+	if errors.Is(cause, contracts.ErrConnectorUnsent) {
+		return ErrBankUnreachable
+	}
+	return cause
+}
+
 type refusalBody struct {
 	Error struct {
 		Message string `json:"message"`
@@ -184,25 +191,41 @@ func refusalOf(response *http.Response) error {
 	return &RefusalError{Status: response.StatusCode, Reason: refused.Error.Message}
 }
 
-func (b *bank) page(ctx context.Context, query url.Values) (entryPage, error) {
-	var page entryPage
-	err := b.get(ctx, "/v1/entries", query, &page)
-	return page, err
+func (b *bank) page(ctx context.Context, filters url.Values, limit int) (entryPage, error) {
+	query := make(url.Values, len(filters)+1)
+	maps.Copy(query, filters)
+	for {
+		query.Set(paramLimit, strconv.Itoa(limit))
+		page := entryPage{limit: limit}
+		err := b.get(ctx, "/v1/entries", query, &page)
+		if errors.Is(err, ErrResponseTooLarge) && limit > 1 {
+			limit /= 2
+			continue
+		}
+		if err == nil && page.isInvalid() {
+			err = ErrResponseInvalid
+		}
+		return page, err
+	}
 }
 
 func (b *bank) pages(ctx context.Context, filters url.Values) iter.Seq2[[]entry, error] {
 	return func(yield func([]entry, error) bool) {
 		query := make(url.Values, len(filters))
 		maps.Copy(query, filters)
-		query.Set("limit", strconv.Itoa(walkPageSize))
-		for range maxWalkPages {
-			page, err := b.page(ctx, query)
+		limit, read := walkPageSize, 0
+		for {
+			page, err := b.page(ctx, query, limit)
+			if read += len(page.Entries); read > maxWalkImages {
+				yield(nil, ErrBankTooLarge)
+				return
+			}
 			if !yield(page.Entries, err) || err != nil || page.Next == "" {
 				return
 			}
-			query.Set("after", page.Next)
+			query.Set(paramAfter, page.Next)
+			limit = page.limit
 		}
-		yield(nil, ErrBankTooLarge)
 	}
 }
 

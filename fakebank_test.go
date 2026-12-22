@@ -11,13 +11,16 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
@@ -41,9 +44,16 @@ type fakeBank struct {
 	entries  []entry
 	images   map[string][]byte
 	writes   []recordedWrite
+	written  func()
 	refuseAt int
-	endless  bool
+	cutAt    int
+	flood    int
 	padding  int
+	lightest int
+	page     map[string]any
+	kind     string
+	leaving  bool
+	socket   string
 	lists    int
 	status   int
 	reason   string
@@ -106,12 +116,13 @@ func (f *fakeBank) handler() http.Handler {
 			answer.WriteHeader(http.StatusNotFound)
 			return
 		}
-		answer.Header().Set("Content-Type", pngOf)
+		answer.Header().Set("Content-Type", cmp.Or(f.kind, pngOf))
 		_, err := answer.Write(content)
 		f.check(err)
 	})
 	return http.HandlerFunc(func(answer http.ResponseWriter, request *http.Request) {
 		if f.status != 0 {
+			answer.Header().Set("Location", request.URL.Path)
 			answer.WriteHeader(f.status)
 			f.reply(answer, map[string]any{"error": map[string]string{"code": "x", "message": f.reason}})
 			return
@@ -153,6 +164,23 @@ func (f *fakeBank) withEntry(use func(http.ResponseWriter, *entry)) http.Handler
 func (f *fakeBank) list(answer http.ResponseWriter, request *http.Request) {
 	f.lists++
 	query := request.URL.Query()
+	if !takesQuery(query) {
+		answer.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	limit := f.numberOf(query.Get("limit"))
+	switch {
+	case f.page != nil:
+		f.reply(answer, f.page)
+		return
+	case f.flood > 0:
+		f.reply(answer, f.flooded(limit))
+		return
+	case f.lightest > 0 && limit > f.lightest:
+		_, err := answer.Write(bytes.Repeat([]byte(" "), maxResponseBytes+1))
+		f.check(err)
+		return
+	}
 	if place := query.Get("project"); place != "" && !slices.ContainsFunc(f.entries, func(item entry) bool {
 		return item.Project == place && admits(query.Get("collection"), item.Collection)
 	}) {
@@ -172,7 +200,6 @@ func (f *fakeBank) list(answer http.ResponseWriter, request *http.Request) {
 	slices.SortFunc(matches, func(left, right entry) int {
 		return cmp.Or(right.CreatedAt.Compare(left.CreatedAt), cmp.Compare(right.ID, left.ID))
 	})
-	limit := f.numberOf(query.Get("limit"))
 	total := any(len(matches))
 	if cursor := query.Get("after"); cursor != "" {
 		place := slices.IndexFunc(f.entries, func(item entry) bool { return cursorOf(&item) == cursor })
@@ -188,13 +215,39 @@ func (f *fakeBank) list(answer http.ResponseWriter, request *http.Request) {
 	}
 	given := matches[:min(limit, len(matches))]
 	var next any
-	switch {
-	case f.endless:
-		next = cursorOf(&f.entries[0])
-	case len(given) == limit:
+	if len(given) == limit {
 		next = cursorOf(&given[limit-1])
 	}
 	f.reply(answer, map[string]any{"entries": given, "total": total, "next": next})
+}
+
+func (f *fakeBank) flooded(limit int) map[string]any {
+	left := f.flood - (f.lists-1)*limit
+	given := slices.Repeat([]entry{sprite(1, "game/heroes", "")}, min(limit, left))
+	var next any
+	if len(given) == limit {
+		next = cursorOf(&given[0])
+	}
+	return map[string]any{"entries": given, "total": f.flood, "next": next}
+}
+
+func takesQuery(query url.Values) bool {
+	known := []string{"project", "collection", "status", "generator", "min_rating", "tag", "text", "limit", "after"}
+	for name, values := range query {
+		if !slices.Contains(known, name) {
+			return false
+		}
+		if slices.Contains([]string{"project", "collection", "generator", "tag"}, name) && !areSlugs(values) {
+			return false
+		}
+	}
+	text := query.Get("text")
+	return utf8.ValidString(text) && len(text) <= 1024
+}
+
+func areSlugs(names []string) bool {
+	shape := regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	return !slices.ContainsFunc(names, func(name string) bool { return !shape.MatchString(name) })
 }
 
 func cursorOf(item *entry) string {
@@ -228,17 +281,59 @@ func (f *fakeBank) patch(answer http.ResponseWriter, request *http.Request) {
 		answer.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if !slices.ContainsFunc(f.entries, func(item entry) bool { return entryPath(item.ID)+"/annotation" == request.URL.Path }) {
+	place := slices.IndexFunc(f.entries, func(item entry) bool { return entryPath(item.ID)+"/annotation" == request.URL.Path })
+	if place < 0 {
 		answer.WriteHeader(http.StatusNotFound)
 		return
 	}
 	write := recordOf(request)
-	if err := json.NewDecoder(request.Body).Decode(&write.change); err != nil {
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&write.change); err != nil || !write.change.isTaken() {
 		answer.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	held := &f.entries[place].Annotation
+	held.take(&write.change)
 	f.writes = append(f.writes, write)
-	f.reply(answer, annotation{Status: write.change.Status})
+	if f.written != nil {
+		f.written()
+	}
+	if len(f.writes) == f.cutAt {
+		connection, _, err := http.NewResponseController(answer).Hijack()
+		f.check(err)
+		f.check(connection.Close())
+		return
+	}
+	if f.leaving {
+		answer.Header().Set("Connection", "close")
+		f.check(os.Remove(f.socket))
+	}
+	f.reply(answer, held)
+}
+
+func (c *annotationChange) isTaken() bool {
+	moved := slices.Concat(c.TagsAdd, c.TagsRemove)
+	return areSlugs(moved) && len(moved) <= 256 && (c.Note == nil || len(*c.Note) <= 65_536)
+}
+
+func (a *annotation) take(change *annotationChange) {
+	a.Status = cmp.Or(change.Status, a.Status)
+	if change.Rating != nil {
+		a.Rating = *change.Rating
+	}
+	if change.Note != nil {
+		a.Note = *change.Note
+	}
+	kept := slices.DeleteFunc(slices.Concat(a.Tags, change.TagsAdd), func(tag string) bool { return slices.Contains(change.TagsRemove, tag) })
+	slices.Sort(kept)
+	a.Tags = slices.Compact(kept)
+}
+
+func (e *newEntry) isTaken() bool {
+	made := e.Generation
+	return areSlugs([]string{e.Project, e.Collection}) &&
+		(made == nil || areSlugs([]string{made.Generator}) && len(made.Prompt) <= 65_536 && len(made.Negative) <= 65_536)
 }
 
 func (f *fakeBank) store(answer http.ResponseWriter, request *http.Request) {
@@ -250,7 +345,7 @@ func (f *fakeBank) store(answer http.ResponseWriter, request *http.Request) {
 	}
 	write.image, err = io.ReadAll(file)
 	f.check(errors.Join(err, file.Close()))
-	if err := json.Unmarshal([]byte(request.FormValue("entry")), &write.form); err != nil {
+	if err := json.Unmarshal([]byte(request.FormValue("entry")), &write.form); err != nil || !write.form.isTaken() {
 		answer.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -259,7 +354,7 @@ func (f *fakeBank) store(answer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	if slices.ContainsFunc(f.entries, func(item entry) bool {
-		return item.Project == write.form.Project && item.Collection == write.form.Collection && item.Name == write.form.Name
+		return item.Project == write.form.Project && item.Collection == write.form.Collection && strings.EqualFold(item.Name, write.form.Name)
 	}) {
 		answer.WriteHeader(http.StatusConflict)
 		return
@@ -311,6 +406,7 @@ func served(t *testing.T, fake *fakeBank) *contracts.ConnectorInstance {
 		t.Fatal(err)
 	}
 	socket := filepath.Join(folder, bankSocketName)
+	fake.socket = socket
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
 	if err != nil {
 		t.Fatal(err)
