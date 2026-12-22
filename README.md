@@ -52,8 +52,10 @@ has none: a note already there is never replaced. The `summary` and the `steps` 
 for whoever decides on a proposed triage: herrscher keeps them with the proposal
 and shows them, and the bank never receives them.
 
-The pages of `search` follow an `offset`, so an image added between two pages
-moves the following ones by one place.
+A page of `search` ends with `next`, the place where it stopped, and `--after`
+takes it to give the page that follows. An image added, or taken out of the
+filter by a verdict, between two pages neither repeats nor hides another one. Only
+the first page gives `total`.
 
 ## Who the history names
 

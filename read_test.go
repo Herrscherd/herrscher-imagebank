@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
@@ -60,41 +61,149 @@ func TestOverviewCountsEveryPageOfTheBank(t *testing.T) {
 }
 
 func TestSearchGivesTheImagesThatMatch(t *testing.T) {
-	next := func(offset int) *int { return &offset }
+	bank := gallery()
+	cursor := func(id int) string { return cursorOf(&bank.entries[5-id]) }
 	cases := map[string]struct {
 		values map[string]string
 		ids    []int64
 		total  int
-		next   *int
+		next   string
 	}{
-		"everything, newest first":         {nil, []int64{5, 4, 3, 2, 1}, 5, nil},
-		"a page and where the next starts": {map[string]string{paramLimit: "2", paramOffset: "1"}, []int64{4, 3}, 5, next(3)},
-		"a lot":                            {map[string]string{paramProject: "game", paramCollection: "icons"}, []int64{3}, 1, nil},
-		"a verdict":                        {map[string]string{paramStatus: "keep"}, []int64{3}, 1, nil},
-		"a lowest rating":                  {map[string]string{paramRating: "4"}, []int64{3}, 1, nil},
-		"no rating asked":                  {map[string]string{paramRating: "0"}, []int64{5, 4, 3, 2, 1}, 5, nil},
-		"a name in another case":           {map[string]string{paramFind: "sword"}, []int64{3}, 1, nil},
-		"a word of a tag":                  {map[string]string{paramFind: "HUD"}, []int64{3}, 1, nil},
-		"a tag":                            {map[string]string{paramTag: "hud"}, []int64{3}, 1, nil},
-		"a tag no image carries":           {map[string]string{paramTag: "hu"}, []int64{}, 0, nil},
-		"a note":                           {map[string]string{paramFind: "edges"}, []int64{3}, 1, nil},
-		"a prompt":                         {map[string]string{paramFind: "side view"}, []int64{2}, 1, nil},
-		"the start of a hash":              {map[string]string{paramFind: "4aaa"}, []int64{4}, 1, nil},
-		"no generator":                     {map[string]string{paramSource: sourceHandMade}, []int64{3}, 1, nil},
-		"oldest first, paged":              {map[string]string{paramOrder: orderOldest, paramLimit: "2"}, []int64{1, 2}, 5, next(2)},
-		"past the end":                     {map[string]string{paramOrder: orderOldest, paramOffset: "9"}, []int64{}, 5, nil},
+		"everything, newest first":    {nil, []int64{5, 4, 3, 2, 1}, 5, ""},
+		"a page and where it stops":   {map[string]string{paramLimit: "2"}, []int64{5, 4}, 5, cursor(4)},
+		"a lot":                       {map[string]string{paramProject: "game", paramCollection: "icons"}, []int64{3}, 1, ""},
+		"a verdict":                   {map[string]string{paramStatus: "keep"}, []int64{3}, 1, ""},
+		"a lowest rating":             {map[string]string{paramRating: "4"}, []int64{3}, 1, ""},
+		"no rating asked":             {map[string]string{paramRating: "0"}, []int64{5, 4, 3, 2, 1}, 5, ""},
+		"a name in another case":      {map[string]string{paramFind: "sword"}, []int64{3}, 1, ""},
+		"a word of a tag":             {map[string]string{paramFind: "HUD"}, []int64{3}, 1, ""},
+		"a tag":                       {map[string]string{paramTag: "hud"}, []int64{3}, 1, ""},
+		"a tag no image carries":      {map[string]string{paramTag: "hu"}, []int64{}, 0, ""},
+		"a note":                      {map[string]string{paramFind: "edges"}, []int64{3}, 1, ""},
+		"a prompt":                    {map[string]string{paramFind: "side view"}, []int64{2}, 1, ""},
+		"the start of a hash":         {map[string]string{paramFind: "4aaa"}, []int64{4}, 1, ""},
+		"no generator":                {map[string]string{paramSource: sourceHandMade}, []int64{3}, 1, ""},
+		"oldest first, paged":         {map[string]string{paramOrder: orderOldest, paramLimit: "2"}, []int64{1, 2}, 5, cursor(2)},
+		"the page after an image":     {map[string]string{paramLimit: "2", paramAfter: cursor(4)}, []int64{3, 2}, noTotal, cursor(2)},
+		"the last page":               {map[string]string{paramAfter: cursor(2)}, []int64{1}, noTotal, ""},
+		"the last page, oldest first": {map[string]string{paramOrder: orderOldest, paramAfter: cursor(4)}, []int64{5}, noTotal, ""},
 	}
-	instance := served(t, gallery())
+	instance := served(t, bank)
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {
 			answer := answered[searchAnswer](t.Context(), t, instance, operationSearch, callOf(t, operationSearch, "", want.values))
-			if !slices.Equal(idsOf(answer.Entries), want.ids) || answer.Total != want.total {
-				t.Errorf("ids %v of %d, want %v of %d", idsOf(answer.Entries), answer.Total, want.ids, want.total)
+			if !slices.Equal(idsOf(answer.Entries), want.ids) || totalOf(&answer) != want.total {
+				t.Errorf("ids %v of %d, want %v of %d", idsOf(answer.Entries), totalOf(&answer), want.ids, want.total)
 			}
-			if (answer.Next == nil) != (want.next == nil) || answer.Next != nil && *answer.Next != *want.next {
-				t.Errorf("next = %v, want %v", answer.Next, want.next)
+			if next := nextOf(&answer); next != want.next {
+				t.Errorf("next = %q, want %q", next, want.next)
 			}
 		})
+	}
+}
+
+const noTotal = -1
+
+func totalOf(answer *searchAnswer) int {
+	if answer.Total == nil {
+		return noTotal
+	}
+	return *answer.Total
+}
+
+func nextOf(answer *searchAnswer) string {
+	if answer.Next == nil {
+		return ""
+	}
+	return *answer.Next
+}
+
+func (f *fakeBank) judgeAndAdd(judged int64) {
+	place := slices.IndexFunc(f.entries, func(item entry) bool { return item.ID == judged })
+	f.entries[place].Annotation.Status = verdictReject
+	if len(f.entries) < 6 {
+		added := sprite(int64(len(f.entries)+1), "game/icons", "")
+		added.CreatedAt = fakeStart().Add(time.Hour)
+		f.entries = append(f.entries, added)
+	}
+}
+
+func TestThePagesOfASearchHoldWhileTheBankChanges(t *testing.T) {
+	for name, want := range map[string]struct {
+		values map[string]string
+		ids    []int64
+	}{
+		"newest first":            {nil, []int64{2, 4, 3, 1}},
+		"newest first, hand-made": {map[string]string{paramSource: sourceHandMade}, []int64{2, 4, 3, 1}},
+		"oldest first":            {map[string]string{paramOrder: orderOldest}, []int64{1, 3, 4, 2, 5, 6}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeBank{}
+			for _, id := range []int64{1, 2, 3, 4} {
+				fake.entries = append(fake.entries, sprite(id, "game/icons", ""))
+			}
+			fake.entries[1].CreatedAt = fake.entries[3].CreatedAt.Add(time.Second / 2)
+			instance := served(t, fake)
+			values := map[string]string{paramStatus: string(verdictUnreviewed), paramLimit: "1"}
+			maps.Copy(values, want.values)
+			given := []int64{}
+			for len(given) <= len(want.ids) {
+				answer := answered[searchAnswer](t.Context(), t, instance, operationSearch, callOf(t, operationSearch, "", values))
+				given = append(given, idsOf(answer.Entries)...)
+				if answer.Next == nil {
+					break
+				}
+				values[paramAfter] = *answer.Next
+				fake.judgeAndAdd(given[len(given)-1])
+			}
+			if !slices.Equal(given, want.ids) {
+				t.Errorf("the pages gave %v, want %v", given, want.ids)
+			}
+		})
+	}
+}
+
+func TestASelectionWithoutAnEndIsRefusedAfter50000Images(t *testing.T) {
+	fake := gallery()
+	fake.endless = true
+	_, err := served(t, fake).Run(t.Context(), operationOverview, callOf(t, operationOverview, "", nil))
+	if !errors.Is(err, ErrBankTooLarge) || fake.lists*walkPageSize != 50_000 {
+		t.Errorf("error = %v after %d pages, want ErrBankTooLarge after 50,000 images", err, fake.lists)
+	}
+}
+
+func TestAnAnswerAbove64MiBIsRefused(t *testing.T) {
+	fake := gallery()
+	fake.padding = 64 << 20
+	if _, err := served(t, fake).Run(t.Context(), operationShow, callOf(t, operationShow, "", map[string]string{paramEntry: "5"})); !errors.Is(err, ErrResponseTooLarge) {
+		t.Errorf("error = %v, want ErrResponseTooLarge", err)
+	}
+}
+
+func TestContentGivesAnImageUpTo11MiB(t *testing.T) {
+	fake := gallery()
+	instance := served(t, fake)
+	call := callOf(t, operationContent, "", map[string]string{paramHash: hashOfID(5)})
+	fake.images[hashOfID(5)] = make([]byte, 11<<20)
+	if _, err := instance.Run(t.Context(), operationContent, call); err != nil {
+		t.Errorf("11 MiB: %v", err)
+	}
+	fake.images[hashOfID(5)] = make([]byte, 11<<20+1)
+	if _, err := instance.Run(t.Context(), operationContent, call); !errors.Is(err, contracts.ErrConnectorTooLarge) {
+		t.Errorf("one byte more: error = %v, want ErrConnectorTooLarge", err)
+	}
+}
+
+func TestSearchRefusesACursorItDidNotGive(t *testing.T) {
+	instance := served(t, gallery())
+	for _, cursor := range []string{"", "7", "a.1", "1.b", "1.0", "-1.1", "01.1", "1.+1", "1.1.1"} {
+		for _, order := range []string{orderNewest, orderOldest} {
+			values := map[string]string{paramOrder: order, paramAfter: cursor}
+			_, err := instance.Run(t.Context(), operationSearch, callOf(t, operationSearch, "", values))
+			if refused, isValue := errors.AsType[*ValueError](err); !isValue || refused.Param != paramAfter {
+				t.Errorf("%q, %s first: error = %v, want --after refused", cursor, order, err)
+			}
+		}
 	}
 }
 
@@ -104,7 +213,6 @@ func TestSearchRefusesAValueItCannotRead(t *testing.T) {
 		paramStatus:     {paramStatus: "approved"},
 		paramRating:     {paramRating: "6"},
 		paramLimit:      {paramLimit: "501"},
-		paramOffset:     {paramOffset: "-1"},
 		paramOrder:      {paramOrder: "random"},
 		paramSource:     {paramSource: "drawn"},
 		paramCollection: {paramCollection: "icons"},

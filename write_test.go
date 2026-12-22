@@ -3,6 +3,8 @@ package imagebank
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +64,7 @@ func TestStoreKeepsHowASessionMadeTheImage(t *testing.T) {
 	}
 	write := fake.writes[0]
 	made := write.form.Generation
-	if string(write.image) != "pixels" || write.actor != "agent:pixel" || made == nil || *made.Seed != -7 || *made.Size != 64 {
+	if string(write.image) != pngFile || write.actor != "agent:pixel" || made == nil || *made.Seed != -7 || *made.Size != 64 {
 		t.Fatalf("write = %+v, generation %+v", write, made)
 	}
 	if session := string(stored.Generation.Options[optionSession]); session != `"pixel"` {
@@ -136,6 +138,63 @@ func TestStoreRefusesANameTheLotAlreadyHolds(t *testing.T) {
 	}
 }
 
+func TestStoreRefusesANameTheBankDoesNotTake(t *testing.T) {
+	fake := gallery()
+	instance := served(t, fake)
+	for _, name := range []string{"red\r\nknight", "red\u202eknight", "red/knight", " knight", strings.Repeat("é", 201)} {
+		_, err := instance.Run(t.Context(), operationStore, callOf(t, operationStore, knightLot, map[string]string{paramName: name}))
+		if refused, isValue := errors.AsType[*ValueError](err); !isValue || refused.Param != paramName {
+			t.Errorf("%q: error = %v, want --name refused", name, err)
+		}
+	}
+	if len(fake.writes) != 0 {
+		t.Errorf("writes = %+v, want none", fake.writes)
+	}
+	longest := strings.Repeat("é", 200)
+	if stored := answered[entry](t.Context(), t, instance, operationStore, callOf(t, operationStore, knightLot, map[string]string{paramName: longest})); stored.Name != longest {
+		t.Errorf("stored as %q, want the 200 characters given", stored.Name)
+	}
+}
+
+func TestStoreRefusesAFileThatIsNotAnImage(t *testing.T) {
+	call := callOf(t, operationStore, knightLot, nil)
+	call.Sources[paramFile] = strings.NewReader("a letter")
+	if _, err := served(t, gallery()).Run(t.Context(), operationStore, call); !errors.Is(err, ErrImageFormat) {
+		t.Errorf("error = %v, want ErrImageFormat", err)
+	}
+}
+
+type endlessFile struct{}
+
+func (endlessFile) Read(into []byte) (int, error) {
+	clear(into)
+	return len(into), nil
+}
+
+func TestStoreTakesAFileUpTo32MiB(t *testing.T) {
+	fake := gallery()
+	instance := served(t, fake)
+	call := callOf(t, operationStore, knightLot, nil)
+	call.Sources[paramFile] = io.Reader(endlessFile{})
+	if _, err := instance.Run(t.Context(), operationStore, call); !errors.Is(err, contracts.ErrConnectorTooLarge) {
+		t.Errorf("an endless file: error = %v, want it too large", err)
+	}
+	call = callOf(t, operationStore, knightLot, nil)
+	call.MaxBytes = 32 << 20
+	call.Sources[paramFile] = io.LimitReader(io.MultiReader(strings.NewReader(pngFile), endlessFile{}), call.MaxBytes)
+	if _, err := instance.Run(t.Context(), operationStore, call); err != nil || len(fake.writes) != 1 {
+		t.Errorf("a file of 32 MiB: error = %v with %d writes, want it stored", err, len(fake.writes))
+	}
+	call = callOf(t, operationStore, knightLot, nil)
+	call.MaxBytes = 32<<20 + 1
+	if _, err := instance.Run(t.Context(), operationStore, call); !errors.Is(err, contracts.ErrConnectorTooLarge) {
+		t.Errorf("a cap above 32 MiB: error = %v, want it refused", err)
+	}
+	if len(fake.writes) != 1 {
+		t.Errorf("%d writes, want the file of 32 MiB alone", len(fake.writes))
+	}
+}
+
 func TestATriageStoppedHalfwaySaysHowFarItWent(t *testing.T) {
 	fake := gallery()
 	fake.refuseAt = 2
@@ -148,6 +207,14 @@ func TestATriageStoppedHalfwaySaysHowFarItWent(t *testing.T) {
 	}
 }
 
+func keepAll(images int) string {
+	changes := make([]string, 0, images)
+	for id := range images {
+		changes = append(changes, fmt.Sprintf(`{"id":%d,"status":"keep"}`, id+1))
+	}
+	return "[" + strings.Join(changes, ",") + "]"
+}
+
 func TestTriageRefusesChangesItCannotApply(t *testing.T) {
 	fake := gallery()
 	instance := served(t, fake)
@@ -157,7 +224,7 @@ func TestTriageRefusesChangesItCannotApply(t *testing.T) {
 	for name, changes := range map[string]string{
 		"not JSON": "keep 5", "unreviewed": `[{"id":5,"status":"unreviewed"}]`,
 		"no verdict": `[{"id":5}]`, "twice the same image": `[{"id":5,"status":"keep"},{"id":5,"status":"reject"}]`,
-		"too many": "[" + strings.TrimSuffix(strings.Repeat(`{"id":5,"status":"keep"},`, maxChanges+1), ",") + "]",
+		"too many": keepAll(maxChanges + 1),
 	} {
 		_, err := instance.Run(t.Context(), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{paramChanges: changes}))
 		if refused, isValue := errors.AsType[*ValueError](err); !isValue || refused.Param != paramChanges {

@@ -125,9 +125,9 @@
     "other": "the images given, from 1 to 500; 100 by default"
   },
   {
-    "id": "images.param.offset",
-    "description": "Help of the parameter offset",
-    "other": "the images skipped before the first one given"
+    "id": "images.param.after",
+    "description": "Help of the parameter after",
+    "other": "the page that follows an earlier answer: the value of its next"
   },
   {
     "id": "images.param.entry",
@@ -212,7 +212,12 @@
   {
     "id": "images.search.more",
     "description": "Last line of images search when more images match",
-    "other": "{{.Total}} images match; the next ones: --offset {{.Next}}"
+    "other": "{{.Total}} images match; the next ones: --after {{.Next}}"
+  },
+  {
+    "id": "images.search.next",
+    "description": "Last line of images search past its first page when more images may match",
+    "other": "the next ones: --after {{.Next}}"
   },
   {
     "id": "images.store.stored",

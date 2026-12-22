@@ -125,9 +125,9 @@
     "other": "le nombre d'images données, de 1 à 500 ; 100 par défaut"
   },
   {
-    "id": "images.param.offset",
-    "description": "Help of the parameter offset",
-    "other": "le nombre d'images sautées avant la première donnée"
+    "id": "images.param.after",
+    "description": "Help of the parameter after",
+    "other": "la page qui suit une réponse précédente : la valeur de son next"
   },
   {
     "id": "images.param.entry",
@@ -212,7 +212,12 @@
   {
     "id": "images.search.more",
     "description": "Last line of images search when more images match",
-    "other": "{{.Total}} images correspondent ; la suite : --offset {{.Next}}"
+    "other": "{{.Total}} images correspondent ; la suite : --after {{.Next}}"
+  },
+  {
+    "id": "images.search.next",
+    "description": "Last line of images search past its first page when more images may match",
+    "other": "la suite : --after {{.Next}}"
   },
   {
     "id": "images.store.stored",

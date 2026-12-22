@@ -23,7 +23,7 @@ const (
 	paramFind       = "find"
 	paramOrder      = "order"
 	paramLimit      = "limit"
-	paramOffset     = "offset"
+	paramAfter      = "after"
 	paramEntry      = "entry"
 	paramHash       = "hash"
 	paramTo         = "to"

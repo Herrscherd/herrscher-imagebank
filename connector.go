@@ -52,7 +52,7 @@ func readOperations() []contracts.Operation[*bank] {
 			Name: operationSearch, Help: "images.op.search", Resource: contracts.ResourceConnection, Effect: contracts.EffectRead,
 			Params: append([]contracts.OperationParam{bankParam()}, optionalValues(
 				paramProject, paramCollection, paramStatus, paramRating, paramGenerator, paramSource,
-				paramTag, paramFind, paramOrder, paramLimit, paramOffset,
+				paramTag, paramFind, paramOrder, paramLimit, paramAfter,
 			)...),
 			MaxDataBytes: maxSearchBytes,
 		}, messaged(search)).WithText(searchText),

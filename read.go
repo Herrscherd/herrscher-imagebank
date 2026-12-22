@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
-	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -143,7 +142,7 @@ type searchRequest struct {
 	handMade bool
 	oldest   bool
 	limit    int
-	offset   int
+	after    position
 }
 
 func (r *searchRequest) needsWalk() bool {
@@ -155,6 +154,10 @@ func (r *searchRequest) accepts(item *entry) bool {
 		return false
 	}
 	return r.find == "" || mentions(item, r.find)
+}
+
+func (r *searchRequest) reaches(item *entry) bool {
+	return !r.oldest || !r.after.isSet() || item.position().isNewerThan(r.after)
 }
 
 func mentions(item *entry, lowered string) bool {
@@ -172,8 +175,8 @@ func mentions(item *entry, lowered string) bool {
 
 type searchAnswer struct {
 	Entries []entry `json:"entries"`
-	Total   int     `json:"total"`
-	Next    *int    `json:"next"`
+	Total   *int    `json:"total"`
+	Next    *string `json:"next"`
 }
 
 func searchOf(call contracts.OperationCall) (searchRequest, error) {
@@ -195,7 +198,7 @@ func searchOf(call contracts.OperationCall) (searchRequest, error) {
 	}
 	find, _ := call.Value(paramFind)
 	request.find = strings.ToLower(strings.TrimSpace(find))
-	return request, errors.Join(request.takeChoices(call), request.takeNumbers(call))
+	return request, errors.Join(request.takeChoices(call), request.takeNumbers(call), request.takeCursor(call))
 }
 
 func (r *searchRequest) takeChoices(call contracts.OperationCall) error {
@@ -222,11 +225,24 @@ func (r *searchRequest) takeNumbers(call contracts.OperationCall) error {
 	if rating > 0 {
 		r.filters.Set("min_rating", strconv.Itoa(rating))
 	}
-	if r.limit, err = numberOf(call, paramLimit, defaultLimit, 1, maxLimit); err != nil {
+	r.limit, err = numberOf(call, paramLimit, defaultLimit, 1, maxLimit)
+	return err
+}
+
+func (r *searchRequest) takeCursor(call contracts.OperationCall) error {
+	raw, given := call.Value(paramAfter)
+	if !given {
+		return nil
+	}
+	after, err := parsePosition(raw)
+	if err != nil {
 		return err
 	}
-	r.offset, err = numberOf(call, paramOffset, 0, 0, math.MaxInt32)
-	return err
+	r.after = after
+	if !r.oldest {
+		r.filters.Set(paramAfter, raw)
+	}
+	return nil
 }
 
 func search(ctx context.Context, source *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -242,29 +258,29 @@ func search(ctx context.Context, source *bank, call contracts.OperationCall) (co
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	if reached := request.offset + len(answer.Entries); len(answer.Entries) > 0 && reached < answer.Total {
-		answer.Next = &reached
-	}
 	return contracts.OperationOutput{Data: answer}, nil
 }
 
 func (b *bank) searchPage(ctx context.Context, request *searchRequest) (searchAnswer, error) {
 	request.filters.Set(paramLimit, strconv.Itoa(request.limit))
-	request.filters.Set(paramOffset, strconv.Itoa(request.offset))
 	page, err := b.page(ctx, request.filters)
 	if err != nil {
 		return searchAnswer{}, err
 	}
-	if page.Total == nil || page.Entries == nil {
+	if page.Entries == nil || page.Total == nil && !request.after.isSet() {
 		return searchAnswer{}, ErrResponseInvalid
 	}
-	return searchAnswer{Entries: page.Entries, Total: *page.Total}, nil
+	answer := searchAnswer{Entries: page.Entries, Total: page.Total}
+	if page.Next != "" {
+		answer.Next = &page.Next
+	}
+	return answer, nil
 }
 
 func (b *bank) searchWalk(ctx context.Context, request *searchRequest) (searchAnswer, error) {
 	matches := []entry{}
 	err := b.walk(ctx, request.filters, func(item *entry) {
-		if request.accepts(item) {
+		if request.accepts(item) && request.reaches(item) {
 			matches = append(matches, *item)
 		}
 	})
@@ -274,9 +290,16 @@ func (b *bank) searchWalk(ctx context.Context, request *searchRequest) (searchAn
 	if request.oldest {
 		slices.Reverse(matches)
 	}
-	start := min(request.offset, len(matches))
-	end := min(start+request.limit, len(matches))
-	return searchAnswer{Entries: matches[start:end], Total: len(matches)}, nil
+	answer := searchAnswer{Entries: matches[:min(request.limit, len(matches))]}
+	if !request.after.isSet() {
+		total := len(matches)
+		answer.Total = &total
+	}
+	if len(answer.Entries) < len(matches) {
+		next := answer.Entries[len(answer.Entries)-1].position().String()
+		answer.Next = &next
+	}
+	return answer, nil
 }
 
 type entryDetail struct {

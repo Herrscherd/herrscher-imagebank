@@ -55,9 +55,16 @@ func searchText(view contracts.TextView) (string, error) {
 		lines = append(lines, entryLine(&answer.Entries[index]))
 	}
 	if answer.Next != nil {
-		lines = append(lines, view.Text("images.search.more", map[string]any{"Total": answer.Total, "Next": *answer.Next}))
+		lines = append(lines, nextPageLine(view, &answer))
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+func nextPageLine(view contracts.TextView, answer *searchAnswer) string {
+	if answer.Total == nil {
+		return view.Text("images.search.next", map[string]any{"Next": *answer.Next})
+	}
+	return view.Text("images.search.more", map[string]any{"Total": *answer.Total, "Next": *answer.Next})
 }
 
 func detailText(view contracts.TextView) (string, error) {

@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
@@ -18,6 +20,7 @@ import (
 const (
 	maxChanges      = 500
 	shortHashLength = 12
+	maxNameLength   = 200
 )
 
 var (
@@ -114,12 +117,15 @@ func store(ctx context.Context, target *bank, call contracts.OperationCall) (con
 	if !given {
 		return contracts.OperationOutput{}, contracts.ErrMissingParam
 	}
+	name, err := nameOf(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
 	content, err := io.ReadAll(file)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	name, named := call.Value(paramName)
-	if !named || strings.TrimSpace(name) == "" {
+	if name == "" {
 		digest := sha256.Sum256(content)
 		name = "image-" + hex.EncodeToString(digest[:])[:shortHashLength]
 	}
@@ -132,6 +138,21 @@ func store(ctx context.Context, target *bank, call contracts.OperationCall) (con
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: stored}, nil
+}
+
+func nameOf(call contracts.OperationCall) (string, error) {
+	name, _ := call.Value(paramName)
+	if strings.TrimSpace(name) == "" {
+		return "", nil
+	}
+	if name != strings.TrimSpace(name) || utf8.RuneCountInString(name) > maxNameLength || strings.ContainsFunc(name, isUnnameable) {
+		return "", &ValueError{Param: paramName}
+	}
+	return name, nil
+}
+
+func isUnnameable(letter rune) bool {
+	return letter == '/' || unicode.In(letter, unicode.Cc, unicode.Cf)
 }
 
 func generationOf(call contracts.OperationCall, principal string) (generation, error) {

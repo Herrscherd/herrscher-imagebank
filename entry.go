@@ -3,6 +3,7 @@ package imagebank
 import (
 	"encoding/json"
 	"strconv"
+	"time"
 )
 
 type verdict string
@@ -73,7 +74,7 @@ type entry struct {
 	Name       string      `json:"name"`
 	Origin     string      `json:"origin"`
 	SourcePath string      `json:"source_path,omitempty"`
-	CreatedAt  string      `json:"created_at"`
+	CreatedAt  time.Time   `json:"created_at"`
 	Image      image       `json:"image"`
 	Generation *generation `json:"generation,omitempty"`
 	Annotation annotation  `json:"annotation"`

@@ -2,6 +2,7 @@ package imagebank
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"strings"
 	"testing"
@@ -93,17 +94,24 @@ func TestEveryTextIsWrittenInBothLanguages(t *testing.T) {
 func TestATerminalReadsTheImagesOnePerLine(t *testing.T) {
 	kept := sprite(5, "game/heroes", "a knight")
 	kept.Annotation = annotation{Status: verdictKeep, Rating: 4, Tags: []string{"hud", "hero"}}
-	reached := 1
-	data, err := json.Marshal(searchAnswer{Entries: []entry{kept}, Total: 2, Next: &reached})
-	if err != nil {
-		t.Fatal(err)
-	}
-	text, err := searchText(contracts.TextView{Data: data, Text: func(key string, _ map[string]any) string { return key }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := strings.Join([]string{"#5", "game/heroes", "sprite-5", "64x64", "keep", "4/5", "hud,hero", hashOfID(5)}, columnGap) + "\nimages.search.more"
-	if text != want {
-		t.Errorf("text = %q, want %q", text, want)
+	total, next := 2, cursorOf(&kept)
+	line := strings.Join([]string{"#5", "game/heroes", "sprite-5", "64x64", "keep", "4/5", "hud,hero", hashOfID(5)}, columnGap)
+	for lastLine, answer := range map[string]searchAnswer{
+		"images.search.more " + next: {Entries: []entry{kept}, Total: &total, Next: &next},
+		"images.search.next " + next: {Entries: []entry{kept}, Next: &next},
+	} {
+		data, err := json.Marshal(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, err := searchText(contracts.TextView{Data: data, Text: func(key string, params map[string]any) string {
+			return fmt.Sprint(key, " ", params["Next"])
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := line + "\n" + lastLine; text != want {
+			t.Errorf("text = %q, want %q", text, want)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -22,9 +23,9 @@ import (
 )
 
 const (
-	bankName  = "sprites"
-	pngOf     = "image/png"
-	fakeStart = "2026-12-01T10:00:00Z"
+	bankName = "sprites"
+	pngOf    = "image/png"
+	pngFile  = "\x89PNG\r\n\x1a\npixels"
 )
 
 type recordedWrite struct {
@@ -41,6 +42,9 @@ type fakeBank struct {
 	images   map[string][]byte
 	writes   []recordedWrite
 	refuseAt int
+	endless  bool
+	padding  int
+	lists    int
 	status   int
 	reason   string
 	report   func(error)
@@ -63,6 +67,14 @@ func (f *fakeBank) numberOf(raw string) int {
 
 func (f *fakeBank) reply(answer http.ResponseWriter, value any) {
 	f.check(json.NewEncoder(answer).Encode(value))
+	if f.padding > 0 {
+		_, err := answer.Write(bytes.Repeat([]byte(" "), f.padding))
+		f.check(err)
+	}
+}
+
+func fakeStart() time.Time {
+	return time.Date(2026, time.December, 1, 10, 0, 0, 0, time.UTC)
 }
 
 func (f *fakeBank) handler() http.Handler {
@@ -85,7 +97,7 @@ func (f *fakeBank) handler() http.Handler {
 	mux.HandleFunc("POST /v1/entries", f.store)
 	mux.HandleFunc("GET /v1/entries/{id}", f.withEntry(func(answer http.ResponseWriter, item *entry) { f.reply(answer, item) }))
 	mux.HandleFunc("GET /v1/entries/{id}/history", f.withEntry(func(answer http.ResponseWriter, _ *entry) {
-		f.reply(answer, []map[string]any{{"at": fakeStart, "actor": "owner", "field": "status", "before": nil, "after": "keep"}})
+		f.reply(answer, []map[string]any{{"at": fakeStart(), "actor": "owner", "field": "status", "before": nil, "after": "keep"}})
 	}))
 	mux.HandleFunc("PATCH /v1/entries/{id}/annotation", f.patch)
 	mux.HandleFunc("GET /v1/images/{hash}", func(answer http.ResponseWriter, request *http.Request) {
@@ -139,6 +151,7 @@ func (f *fakeBank) withEntry(use func(http.ResponseWriter, *entry)) http.Handler
 }
 
 func (f *fakeBank) list(answer http.ResponseWriter, request *http.Request) {
+	f.lists++
 	query := request.URL.Query()
 	if place := query.Get("project"); place != "" && !slices.ContainsFunc(f.entries, func(item entry) bool {
 		return item.Project == place && admits(query.Get("collection"), item.Collection)
@@ -156,25 +169,36 @@ func (f *fakeBank) list(answer http.ResponseWriter, request *http.Request) {
 			matches = append(matches, item)
 		}
 	}
-	slices.SortFunc(matches, func(left, right entry) int { return cmp.Compare(right.ID, left.ID) })
+	slices.SortFunc(matches, func(left, right entry) int {
+		return cmp.Or(right.CreatedAt.Compare(left.CreatedAt), cmp.Compare(right.ID, left.ID))
+	})
 	limit := f.numberOf(query.Get("limit"))
-	start := f.numberOf(query.Get("offset"))
 	total := any(len(matches))
 	if cursor := query.Get("after"); cursor != "" {
-		last, err := strconv.ParseInt(cursor, 36, 64)
-		if err != nil {
+		place := slices.IndexFunc(f.entries, func(item entry) bool { return cursorOf(&item) == cursor })
+		if place < 0 {
 			answer.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		matches = slices.DeleteFunc(matches, func(item entry) bool { return item.ID >= last })
+		last := &f.entries[place]
+		matches = slices.DeleteFunc(matches, func(item entry) bool {
+			return cmp.Or(item.CreatedAt.Compare(last.CreatedAt), cmp.Compare(item.ID, last.ID)) >= 0
+		})
 		total = nil
 	}
-	end := min(start+limit, len(matches))
+	given := matches[:min(limit, len(matches))]
 	var next any
-	if end < len(matches) {
-		next = strconv.FormatInt(matches[end-1].ID, 36)
+	switch {
+	case f.endless:
+		next = cursorOf(&f.entries[0])
+	case len(given) == limit:
+		next = cursorOf(&given[limit-1])
 	}
-	f.reply(answer, map[string]any{"entries": matches[min(start, end):end], "total": total, "next": next})
+	f.reply(answer, map[string]any{"entries": given, "total": total, "next": next})
+}
+
+func cursorOf(item *entry) string {
+	return fmt.Sprintf("%d.%d", item.CreatedAt.UnixMilli(), item.ID)
 }
 
 func carries(item *entry, tags []string) bool {
@@ -204,6 +228,10 @@ func (f *fakeBank) patch(answer http.ResponseWriter, request *http.Request) {
 		answer.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	if !slices.ContainsFunc(f.entries, func(item entry) bool { return entryPath(item.ID)+"/annotation" == request.URL.Path }) {
+		answer.WriteHeader(http.StatusNotFound)
+		return
+	}
 	write := recordOf(request)
 	if err := json.NewDecoder(request.Body).Decode(&write.change); err != nil {
 		answer.WriteHeader(http.StatusBadRequest)
@@ -224,6 +252,10 @@ func (f *fakeBank) store(answer http.ResponseWriter, request *http.Request) {
 	f.check(errors.Join(err, file.Close()))
 	if err := json.Unmarshal([]byte(request.FormValue("entry")), &write.form); err != nil {
 		answer.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if http.DetectContentType(write.image) != pngOf {
+		answer.WriteHeader(http.StatusUnsupportedMediaType)
 		return
 	}
 	if slices.ContainsFunc(f.entries, func(item entry) bool {
@@ -257,7 +289,7 @@ func hashOfID(id int64) string {
 func sprite(id int64, lotName, prompt string) entry {
 	project, collection, _ := strings.Cut(lotName, "/")
 	item := entry{
-		ID: id, Project: project, Collection: collection, Name: "sprite-" + strconv.FormatInt(id, 10), CreatedAt: fakeStart,
+		ID: id, Project: project, Collection: collection, Name: "sprite-" + strconv.FormatInt(id, 10), CreatedAt: fakeStart().Add(time.Duration(id/2) * time.Second),
 		Image:      image{Hash: hashOfID(id), Format: "png", Width: 64, Height: 64, Bytes: 10},
 		Annotation: annotation{Status: verdictUnreviewed, Tags: []string{}},
 	}
@@ -337,7 +369,7 @@ func callOf(t *testing.T, operation, lotName string, values map[string]string) c
 		call.MaxBytes = maxImageBytes
 	}
 	if operation == operationStore {
-		call.Sources = map[string]io.Reader{paramFile: bytes.NewReader([]byte("pixels"))}
+		call.Sources = map[string]io.Reader{paramFile: bytes.NewReader([]byte(pngFile))}
 	}
 	return call
 }
