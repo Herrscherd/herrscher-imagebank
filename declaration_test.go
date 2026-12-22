@@ -66,13 +66,14 @@ func TestTheGalleryDrawsWhatTheBankAnswers(t *testing.T) {
 	fake := gallery()
 	fake.images[hashOfID(5)] = []byte(pngFile)
 	instance := served(t, fake)
-	for operation, values := range map[contracts.GalleryOperation]map[string]string{
-		contracts.GalleryOverviewRead: nil,
-		contracts.GallerySearchRead:   {paramLimit: "2"},
-		contracts.GalleryShowRead:     {paramEntry: "5"},
-		contracts.GalleryContentRead:  {paramHash: hashOfID(5)},
-	} {
-		output, err := instance.Run(t.Context(), string(operation), callOf(t, string(operation), "", values))
+	values := map[string]map[string]string{
+		operationSearch:  {paramLimit: "2"},
+		operationShow:    {paramEntry: "5"},
+		operationContent: {paramHash: hashOfID(5)},
+	}
+	for _, operation := range contracts.GalleryReads() {
+		name := string(operation)
+		output, err := instance.Run(t.Context(), name, callOf(t, name, "", values[name]))
 		if err != nil {
 			t.Fatalf("%s: %v", operation, err)
 		}
