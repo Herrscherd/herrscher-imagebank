@@ -89,6 +89,15 @@ func TestTheGalleryDrawsAnImageWithNothingNear(t *testing.T) {
 	connectortest.CheckGalleryAnswer(t, contracts.GalleryShowRead, output.Data)
 }
 
+func TestTheGalleryDrawsTheImageItAnnotated(t *testing.T) {
+	values := map[string]string{paramEntry: "5", paramStatus: string(contracts.GalleryKeep)}
+	output, err := served(t, gallery()).Run(t.Context(), operationAnnotate, callOf(t, operationAnnotate, knightLot, values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	connectortest.CheckGalleryAnswer(t, contracts.GalleryAnnotateWrite, output.Data)
+}
+
 func TestTheGalleryDrawsAnEmptyBank(t *testing.T) {
 	instance := served(t, &fakeBank{})
 	for _, read := range []struct {
