@@ -44,9 +44,10 @@ func TestOverviewCountsEveryPageOfTheBank(t *testing.T) {
 		fake.entries = append(fake.entries, sprite(id, "game/heroes", "a knight"))
 	}
 	fake.entries[1].Annotation.Status = contracts.GalleryReject
+	fake.entries[2].Annotation.Status = contracts.GalleryMaybe
 	fake.entries = append(fake.entries, sprite(1000, "web/icons", ""))
 	view := answered[contracts.GalleryOverview](t.Context(), t, served(t, fake), operationOverview, callOf(t, operationOverview, "", nil))
-	if view.Total != walkPageSize+3 || view.Counts.Reject != 1 || view.Counts.Unreviewed != walkPageSize+2 {
+	if want := (contracts.GalleryCounts{Unreviewed: walkPageSize + 1, Maybe: 1, Reject: 1}); view.Total != walkPageSize+3 || view.Counts != want {
 		t.Errorf("total %d and counts %+v, want every entry of both pages", view.Total, view.Counts)
 	}
 	if len(view.Projects) != 2 || view.Projects[0].Count != walkPageSize+2 {

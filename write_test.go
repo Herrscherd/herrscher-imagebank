@@ -122,7 +122,7 @@ func TestTriageKeepsANoteThatIsAlreadyThere(t *testing.T) {
 	fake := gallery()
 	fake.entries[0].Annotation.Note = "mine"
 	answer := answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
-		paramChanges: `[{"id":5,"status":"keep","reason":"sharp"},{"id":4,"status":"reject","reason":"blurry","tags":["redo"]}]`,
+		paramChanges: `[{"id":5,"status":"keep","reason":"sharp"},{"id":4,"status":"reject","reason":" blurry ","tags":["redo"]}]`,
 	}))
 	if want := (triageAnswer{Lot: knightLot, Changed: 2, Counts: contracts.GalleryCounts{Keep: 1, Reject: 1}}); answer != want {
 		t.Errorf("answer = %+v, want %+v", answer, want)
@@ -132,6 +132,13 @@ func TestTriageKeepsANoteThatIsAlreadyThere(t *testing.T) {
 	}
 	if held := fake.entries[1].Annotation; held.Note != "blurry" || !slices.Equal(held.Tags, []string{"redo"}) {
 		t.Errorf("second annotation = %+v, want the reason as its note", held)
+	}
+	change, err := json.Marshal(fake.writes[1].change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"status":"reject","note_if_empty":"blurry","tags_add":["redo"]}`; string(change) != want {
+		t.Errorf("change = %s, want %s", change, want)
 	}
 }
 

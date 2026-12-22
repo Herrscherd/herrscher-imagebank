@@ -81,6 +81,32 @@ func TestTheGalleryDrawsWhatTheBankAnswers(t *testing.T) {
 	}
 }
 
+func TestTheGalleryDrawsAnImageWithNothingNear(t *testing.T) {
+	output, err := served(t, gallery()).Run(t.Context(), operationShow, callOf(t, operationShow, "", map[string]string{paramEntry: "2"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	connectortest.CheckGalleryAnswer(t, contracts.GalleryShowRead, output.Data)
+}
+
+func TestTheGalleryDrawsAnEmptyBank(t *testing.T) {
+	instance := served(t, &fakeBank{})
+	for _, read := range []struct {
+		operation contracts.GalleryOperation
+		values    map[string]string
+	}{
+		{operation: contracts.GalleryOverviewRead},
+		{operation: contracts.GallerySearchRead, values: map[string]string{paramOrder: orderOldest}},
+	} {
+		name := string(read.operation)
+		output, err := instance.Run(t.Context(), name, callOf(t, name, "", read.values))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		connectortest.CheckGalleryAnswer(t, read.operation, output.Data)
+	}
+}
+
 func TestEveryTextIsWrittenInBothLanguages(t *testing.T) {
 	i18ntest.Check(t, localeRoot{})
 	catalog, err := i18n.NewCatalog(nil, localeRoot{})
