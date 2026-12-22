@@ -11,6 +11,7 @@ const (
 	keyRefused       = "images.error.refused"
 	keyValue         = "images.error.value"
 	keyPartialTriage = "images.error.partial_triage"
+	keyWrittenUnread = "images.error.written_unread"
 )
 
 type messageError struct {
@@ -63,7 +64,7 @@ func withMessage(err error) error {
 		return nil
 	}
 	if errors.Is(err, ErrWrittenUnread) {
-		return &messageError{cause: err, key: "images.error.written_unread"}
+		return &messageError{cause: err, key: keyWrittenUnread}
 	}
 	if partial, isPartial := errors.AsType[*PartialTriageError](err); isPartial {
 		return &messageError{cause: err, key: keyPartialTriage, params: map[string]any{"Written": partial.Written, "Asked": partial.Asked, "Cause": partial.Cause.Error()}}

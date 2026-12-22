@@ -59,7 +59,7 @@ func TestEveryTextIsWrittenInBothLanguages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys := []string{keyRefused, keyValue, keyPartialTriage}
+	keys := []string{keyRefused, keyValue, keyPartialTriage, keyWrittenUnread}
 	for _, mapping := range messageMappings() {
 		keys = append(keys, mapping.key)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -247,21 +248,22 @@ func TestAWriteThatReachedTheBankIsNeverReportedUnsent(t *testing.T) {
 		values    map[string]string
 		isPartial bool
 		cause     error
+		key       string
 	}{
 		"a triage whose bank leaves after one image": {
-			fakeBank{leaving: true}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"keep"}]`}, true, ErrBankUnreachable,
+			fakeBank{leaving: true}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"keep"}]`}, true, ErrBankUnreachable, keyPartialTriage,
 		},
 		"a triage whose second answer is cut": {
-			fakeBank{cutAt: 2}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"keep"}]`}, true, ErrBankUnreachable,
+			fakeBank{cutAt: 2}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"keep"}]`}, true, ErrBankUnreachable, keyPartialTriage,
 		},
 		"a triage whose first answer is cut": {
-			fakeBank{cutAt: 1}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"}]`}, false, ErrBankUnreachable,
+			fakeBank{cutAt: 1}, operationTriage, map[string]string{paramChanges: `[{"id":5,"status":"keep"}]`}, false, ErrBankUnreachable, "images.error.unreachable",
 		},
 		"an annotation whose bank leaves": {
-			fakeBank{leaving: true}, operationAnnotate, map[string]string{paramEntry: "5", paramStatus: "keep"}, false, ErrWrittenUnread,
+			fakeBank{leaving: true}, operationAnnotate, map[string]string{paramEntry: "5", paramStatus: "keep"}, false, ErrWrittenUnread, keyWrittenUnread,
 		},
 		"an annotation whose answer is cut": {
-			fakeBank{cutAt: 1}, operationAnnotate, map[string]string{paramEntry: "5", paramStatus: "keep"}, false, ErrBankUnreachable,
+			fakeBank{cutAt: 1}, operationAnnotate, map[string]string{paramEntry: "5", paramStatus: "keep"}, false, ErrBankUnreachable, "images.error.unreachable",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -273,6 +275,9 @@ func TestAWriteThatReachedTheBankIsNeverReportedUnsent(t *testing.T) {
 			}
 			if partial, isPartial := errors.AsType[*PartialTriageError](err); isPartial != want.isPartial || isPartial && partial.Written != 1 {
 				t.Errorf("error = %v, partial %t, want %t with 1 image", err, isPartial, want.isPartial)
+			}
+			if message, isMessage := errors.AsType[*messageError](err); !isMessage || message.key != want.key {
+				t.Errorf("message = %+v, want %s", message, want.key)
 			}
 		})
 	}
@@ -295,7 +300,11 @@ func TestATriageStoppedHalfwaySaysHowFarItWent(t *testing.T) {
 	}))
 	partial, isPartial := errors.AsType[*PartialTriageError](err)
 	if !isPartial || partial.Written != 1 || partial.Asked != 2 || !errors.Is(err, ErrBankBusy) {
-		t.Errorf("error = %v, want 1 of 2 written and the bank busy", err)
+		t.Fatalf("error = %v, want 1 of 2 written and the bank busy", err)
+	}
+	shown := map[string]any{"Written": 1, "Asked": 2, "Cause": partial.Cause.Error()}
+	if message, isMessage := errors.AsType[*messageError](err); !isMessage || message.key != keyPartialTriage || !maps.Equal(message.params, shown) {
+		t.Errorf("message = %+v, want %v", message, shown)
 	}
 }
 
@@ -313,6 +322,17 @@ func numbered(count int) []string {
 		names = append(names, fmt.Sprintf("tag-%d", number))
 	}
 	return names
+}
+
+func TestATagAnImageAlreadyHoldsTakesNoRoom(t *testing.T) {
+	fake := gallery()
+	fake.entries[1].Annotation.Tags = numbered(1024)
+	answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
+		paramChanges: `[{"id":4,"status":"keep","tags":["tag-7"]}]`,
+	}))
+	if held := fake.entries[1].Annotation; held.Status != verdictKeep || len(held.Tags) != 1024 {
+		t.Errorf("status %s with %d tags, want keep with 1024", held.Status, len(held.Tags))
+	}
 }
 
 func TestTriageRefusesChangesItCannotApply(t *testing.T) {

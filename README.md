@@ -42,9 +42,9 @@ A lot is a collection of a project, written `project/collection`.
 
 Some operations read a whole selection: `overview` the bank, `triage` its lot,
 `search` with `--find`, `--source hand-made` or `--order oldest` what its filters
-hold, `show` and `annotate` the images of the project whose prompt starts the
-same. Above 50,000 images they fail with `ErrBankTooLarge` and never give a
-partial answer. `annotate` has written its change by then, and says so with
+hold, `show` and `annotate` the images of the project that mention the start of
+its prompt. Above 50,000 images they fail with `ErrBankTooLarge` and never give
+a partial answer. `annotate` has written its change by then, and says so with
 `ErrWrittenUnread`.
 
 `triage` checks every change against the rules of the bank before it writes the
