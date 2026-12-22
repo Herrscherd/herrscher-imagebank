@@ -1,0 +1,23 @@
+{
+  "rail": [
+    {
+      "id": "imagebank.images",
+      "label": "images.ui.rail",
+      "icon": "images",
+      "order": 30,
+      "opens": "imagebank.gallery"
+    }
+  ],
+  "views": [
+    {
+      "id": "imagebank.gallery",
+      "title": "images.ui.view",
+      "root": {
+        "type": "gallery",
+        "bind": {
+          "verb": ["images", "list"]
+        }
+      }
+    }
+  ]
+}

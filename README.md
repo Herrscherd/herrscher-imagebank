@@ -1,0 +1,74 @@
+# herrscher-imagebank
+
+**The image bank connector of herrscher, on [imagebank](https://github.com/Akayashuu/imagebank).**
+It gives the `images` family of herrscher its kind and its operations, and
+declares the Images screen of the desktop client. herrscher does the rest: the
+verbs, the self tools, the access of each agent, the proposals and the local
+files.
+
+Category: connector. Port: `contracts.Connector`. Family: `images`.
+
+## Setup
+
+The bank runs on the same machine as the daemon, as the same user, since its
+socket is open to its owner only:
+
+```sh
+imagebank serve
+herrscher images add sprites --kind imagebank --agents write
+```
+
+| Setting | Meaning | Left out |
+|---|---|---|
+| `socket` | absolute path of the socket of the bank | `imagebank.sock` in `$IMAGEBANK_DATA`, else in `$XDG_DATA_HOME/imagebank`, else in `~/.local/share/imagebank` |
+| `owner` | name the history records for your own changes | `owner` |
+
+The kind has no sign in and no secret.
+
+## Operations
+
+A lot is a collection of a project, written `project/collection`.
+
+| Operation | Effect | What it does |
+|---|---|---|
+| `overview` | read | counts the images by lot, verdict and generator |
+| `search` | read | lists the images that match every filter, by pages of 1 to 500 |
+| `show` | read | one image, its history, and up to 12 images of the project with the same prompt |
+| `content` | read | the bytes of an image in base64, for a screen; refused above 11 MiB |
+| `fetch` | read | writes an image to a local file, for an agent to look at; 32 MiB at most |
+| `annotate` | write | changes the verdict, the rating, the note or a tag of one image |
+| `store` | write | adds a local file to a lot, with how it was made |
+| `triage` | write, proposable | gives a verdict, a reason and tags to up to 500 images of a lot |
+
+`overview`, and `search` with `--find`, `--source hand-made` or `--order oldest`,
+read the whole selection. Above 50,000 images they fail with `ErrBankTooLarge`
+and never give a partial answer.
+
+`triage` checks every change before it writes the first one. The bank has no
+transaction over several images, so a triage it stops halfway fails with
+`PartialTriageError`, which says how many images were written. Applying the same
+triage again is safe. A reason becomes the note of an image only when that image
+has none: a note already there is never replaced.
+
+## Who the history names
+
+| Caller | Name in the history |
+|---|---|
+| you, from the shell or a client | the `owner` setting |
+| a session named `pixel` | `agent:pixel` |
+| you, applying a triage with `--author pixel` | `agent:pixel` |
+
+A session cannot use `--author`: its writes always carry its own name. An image
+that a session stores with a generator also keeps the name of that session, in
+the options of its generation.
+
+## Access
+
+The `folders` of an instance narrow the writes, since each write names its lot.
+They do not narrow the reads: an agent that may read a bank reads all of it. Use
+a second bank, served on its own socket, for images an agent must not see.
+
+## Development
+
+`scripts/check.sh` is the local quality gate. It needs Go 1.27 and runs the same
+checks as the continuous integration.

@@ -1,0 +1,317 @@
+[
+  {
+    "id": "images.kind",
+    "description": "Help of the kind imagebank",
+    "other": "an imagebank served on this machine by imagebank serve"
+  },
+  {
+    "id": "images.setting.socket",
+    "description": "Help of the setting socket",
+    "other": "the absolute path of the socket of the bank; left out, the one of the default bank folder"
+  },
+  {
+    "id": "images.setting.owner",
+    "description": "Help of the setting owner",
+    "other": "the name the journal of the bank records for your own changes; left out, owner"
+  },
+  {
+    "id": "images.op.overview",
+    "description": "Help of the operation images overview",
+    "other": "count the images of a bank by project, collection, verdict and generator"
+  },
+  {
+    "id": "images.op.search",
+    "description": "Help of the operation images search",
+    "other": "list the images of a bank that match every filter given"
+  },
+  {
+    "id": "images.op.show",
+    "description": "Help of the operation images show",
+    "other": "show one image: how it was made, its verdict, its history and the images of the same prompt"
+  },
+  {
+    "id": "images.op.content",
+    "description": "Help of the operation images content",
+    "other": "give the bytes of an image in base64, as JSON"
+  },
+  {
+    "id": "images.op.fetch",
+    "description": "Help of the operation images fetch",
+    "other": "write an image to a local file, to look at it"
+  },
+  {
+    "id": "images.op.annotate",
+    "description": "Help of the operation images annotate",
+    "other": "change the verdict, the rating, the note or a tag of one image"
+  },
+  {
+    "id": "images.op.store",
+    "description": "Help of the operation images store",
+    "other": "add a local image file to a lot, with how it was made"
+  },
+  {
+    "id": "images.op.triage",
+    "description": "Help of the operation images triage",
+    "other": "give a verdict, a reason and tags to the images of a lot, all at once"
+  },
+  {
+    "id": "images.param.bank",
+    "description": "Help of the parameter bank",
+    "other": "the bank, as images list names it"
+  },
+  {
+    "id": "images.param.lot",
+    "description": "Help of the parameter lot",
+    "other": "the lot that holds the image, written project/collection"
+  },
+  {
+    "id": "images.param.project",
+    "description": "Help of the parameter project",
+    "other": "the project of the images"
+  },
+  {
+    "id": "images.param.collection",
+    "description": "Help of the parameter collection",
+    "other": "the collection of the images; needs the project"
+  },
+  {
+    "id": "images.param.status",
+    "description": "Help of the parameter status",
+    "other": "the verdict: unreviewed, keep, maybe or reject"
+  },
+  {
+    "id": "images.param.rating",
+    "description": "Help of the parameter rating",
+    "other": "a rating from 0 to 5; in a search, the lowest one; 0 clears it"
+  },
+  {
+    "id": "images.param.generator",
+    "description": "Help of the parameter generator",
+    "other": "the generator that made the image, such as pixellab"
+  },
+  {
+    "id": "images.param.source",
+    "description": "Help of the parameter source",
+    "other": "hand-made, for the images no generator made"
+  },
+  {
+    "id": "images.param.tag",
+    "description": "Help of the parameter tag",
+    "other": "a tag; in a search the image carries it, in a change it is added"
+  },
+  {
+    "id": "images.param.untag",
+    "description": "Help of the parameter untag",
+    "other": "a tag to remove"
+  },
+  {
+    "id": "images.param.note",
+    "description": "Help of the parameter note",
+    "other": "the note of the image; an empty one clears it"
+  },
+  {
+    "id": "images.param.find",
+    "description": "Help of the parameter find",
+    "other": "a text found in the name, the prompts, the note or a tag, or the start of the hash"
+  },
+  {
+    "id": "images.param.order",
+    "description": "Help of the parameter order",
+    "other": "newest first or oldest first: newest (by default) or oldest"
+  },
+  {
+    "id": "images.param.limit",
+    "description": "Help of the parameter limit",
+    "other": "the images given, from 1 to 500; 100 by default"
+  },
+  {
+    "id": "images.param.offset",
+    "description": "Help of the parameter offset",
+    "other": "the images skipped before the first one given"
+  },
+  {
+    "id": "images.param.entry",
+    "description": "Help of the parameter entry",
+    "other": "the number of the image in the bank"
+  },
+  {
+    "id": "images.param.hash",
+    "description": "Help of the parameter hash",
+    "other": "the full hash of the image, as a search gives it"
+  },
+  {
+    "id": "images.param.to",
+    "description": "Help of the parameter to",
+    "other": "the local file to write"
+  },
+  {
+    "id": "images.param.file",
+    "description": "Help of the parameter file",
+    "other": "the local image file to store, 32 MiB at most"
+  },
+  {
+    "id": "images.param.name",
+    "description": "Help of the parameter name",
+    "other": "the name of the image, unique in its lot; left out, one made from its bytes"
+  },
+  {
+    "id": "images.param.model",
+    "description": "Help of the parameter model",
+    "other": "the model inside the generator"
+  },
+  {
+    "id": "images.param.prompt",
+    "description": "Help of the parameter prompt",
+    "other": "the text the image was asked from"
+  },
+  {
+    "id": "images.param.negative",
+    "description": "Help of the parameter negative",
+    "other": "what the image was asked not to show"
+  },
+  {
+    "id": "images.param.seed",
+    "description": "Help of the parameter seed",
+    "other": "the seed of the generation"
+  },
+  {
+    "id": "images.param.size",
+    "description": "Help of the parameter size",
+    "other": "the size asked for, in pixels"
+  },
+  {
+    "id": "images.param.changes",
+    "description": "Help of the parameter changes",
+    "other": "a JSON list of {\"id\", \"status\", \"reason\", \"tags\"}: status is keep, maybe or reject, reason becomes the note of an image that has none, tags are added"
+  },
+  {
+    "id": "images.param.summary",
+    "description": "Help of the parameter summary",
+    "other": "what the triage found, for the person who decides"
+  },
+  {
+    "id": "images.param.steps",
+    "description": "Help of the parameter steps",
+    "other": "a JSON list of {\"kind\", \"text\", \"detail\"}: what was really done before proposing; kind is search, look or compare"
+  },
+  {
+    "id": "images.param.author",
+    "description": "Help of the parameter author",
+    "other": "the agent whose triage you apply, recorded in the history; a session is always recorded under its own name"
+  },
+  {
+    "id": "images.overview.counts",
+    "description": "First line of images overview",
+    "other": "{{.Total}} images: {{.Unreviewed}} to review, {{.Keep}} kept, {{.Maybe}} maybe, {{.Reject}} rejected"
+  },
+  {
+    "id": "images.search.empty",
+    "description": "Answer of images search without a match",
+    "other": "no image matches"
+  },
+  {
+    "id": "images.search.more",
+    "description": "Last line of images search when more images match",
+    "other": "{{.Total}} images match; the next ones: --offset {{.Next}}"
+  },
+  {
+    "id": "images.store.stored",
+    "description": "Answer of images store",
+    "other": "image stored: #{{.ID}} {{.Name}} in {{.Lot}}"
+  },
+  {
+    "id": "images.triage.applied",
+    "description": "Answer of images triage",
+    "other": "{{.Changed}} images sorted in {{.Lot}}: {{.Keep}} kept, {{.Maybe}} maybe, {{.Reject}} rejected"
+  },
+  {
+    "id": "images.error.unreachable",
+    "description": "Error text of the image bank connector",
+    "other": "The image bank does not answer. Start it with imagebank serve, or check the socket setting."
+  },
+  {
+    "id": "images.error.busy",
+    "description": "Error text of the image bank connector",
+    "other": "The image bank is busy. Try again in a moment."
+  },
+  {
+    "id": "images.error.response_invalid",
+    "description": "Error text of the image bank connector",
+    "other": "The image bank answered something unreadable. Check its version."
+  },
+  {
+    "id": "images.error.response_too_large",
+    "description": "Error text of the image bank connector",
+    "other": "The image bank answered more than this call accepts. Ask for fewer images."
+  },
+  {
+    "id": "images.error.bank_too_large",
+    "description": "Error text of the image bank connector",
+    "other": "The selection holds more images than one call reads. Choose a project or a collection."
+  },
+  {
+    "id": "images.error.name_taken",
+    "description": "Error text of the image bank connector",
+    "other": "This lot already holds an image of that name."
+  },
+  {
+    "id": "images.error.image_format",
+    "description": "Error text of the image bank connector",
+    "other": "The bank does not take this file: it takes PNG, JPEG, WebP and GIF images."
+  },
+  {
+    "id": "images.error.outside_lot",
+    "description": "Error text of the image bank connector",
+    "other": "This lot does not hold one of the images named. Nothing was written."
+  },
+  {
+    "id": "images.error.nothing_to_change",
+    "description": "Error text of the image bank connector",
+    "other": "The call names nothing to change."
+  },
+  {
+    "id": "images.error.generator_missing",
+    "description": "Error text of the image bank connector",
+    "other": "Name the generator: a prompt, a model, a seed or a size needs one."
+  },
+  {
+    "id": "images.error.socket_setting",
+    "description": "Error text of the image bank connector",
+    "other": "The socket setting must be an absolute path."
+  },
+  {
+    "id": "images.error.owner_setting",
+    "description": "Error text of the image bank connector",
+    "other": "The owner setting must be 1 to 64 visible ASCII characters without a space, and must not start with agent:."
+  },
+  {
+    "id": "images.error.no_bank_folder",
+    "description": "Error text of the image bank connector",
+    "other": "The bank folder is unknown on this machine. Set the socket of the bank."
+  },
+  {
+    "id": "images.error.refused",
+    "description": "Error text of the image bank connector",
+    "other": "The image bank refused the call: {{.Reason}}"
+  },
+  {
+    "id": "images.error.value",
+    "description": "Error text of the image bank connector",
+    "other": "The parameter {{.Param}} holds a value this operation does not take."
+  },
+  {
+    "id": "images.error.partial_triage",
+    "description": "Error text of the image bank connector",
+    "other": "The triage stopped after {{.Written}} of {{.Asked}} images. Apply it again to finish it."
+  },
+  {
+    "id": "images.ui.rail",
+    "description": "Rail entry of the image bank",
+    "other": "Images"
+  },
+  {
+    "id": "images.ui.view",
+    "description": "Title of the image bank view",
+    "other": "Images"
+  }
+]
