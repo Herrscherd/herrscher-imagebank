@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
+	"maps"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -188,26 +190,32 @@ func (b *bank) page(ctx context.Context, query url.Values) (entryPage, error) {
 	return page, err
 }
 
-func (b *bank) walk(ctx context.Context, filters url.Values, visit func(*entry)) error {
-	query := make(url.Values, len(filters))
-	for key, values := range filters {
-		query[key] = values
+func (b *bank) pages(ctx context.Context, filters url.Values) iter.Seq2[[]entry, error] {
+	return func(yield func([]entry, error) bool) {
+		query := make(url.Values, len(filters))
+		maps.Copy(query, filters)
+		query.Set("limit", strconv.Itoa(walkPageSize))
+		for range maxWalkPages {
+			page, err := b.page(ctx, query)
+			if !yield(page.Entries, err) || err != nil || page.Next == "" {
+				return
+			}
+			query.Set("after", page.Next)
+		}
+		yield(nil, ErrBankTooLarge)
 	}
-	query.Set("limit", strconv.Itoa(walkPageSize))
-	for range maxWalkPages {
-		page, err := b.page(ctx, query)
+}
+
+func (b *bank) walk(ctx context.Context, filters url.Values, visit func(*entry)) error {
+	for entries, err := range b.pages(ctx, filters) {
 		if err != nil {
 			return err
 		}
-		for index := range page.Entries {
-			visit(&page.Entries[index])
+		for index := range entries {
+			visit(&entries[index])
 		}
-		if page.Next == "" {
-			return nil
-		}
-		query.Set("after", page.Next)
 	}
-	return ErrBankTooLarge
+	return nil
 }
 
 func entryPath(number int64) string {

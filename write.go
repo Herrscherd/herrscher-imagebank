@@ -243,10 +243,10 @@ func (b *bank) triageActor(ctx context.Context, call contracts.OperationCall) (s
 	if !given || !speaksForTheOwner(contracts.PrincipalFrom(ctx)) {
 		return b.actor(ctx), nil
 	}
-	if !recordableName(author) {
+	if author == "" {
 		return "", &ValueError{Param: paramAuthor}
 	}
-	return agentPrefix + author, nil
+	return actorOf(sessionPrefix+author, b.owner), nil
 }
 
 func (b *bank) notesOf(ctx context.Context, place lot) (map[int64]string, error) {

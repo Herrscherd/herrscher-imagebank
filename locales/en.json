@@ -197,7 +197,7 @@
   {
     "id": "images.param.author",
     "description": "Help of the parameter author",
-    "other": "the agent whose triage you apply, recorded in the history; a session is always recorded under its own name"
+    "other": "the session whose triage you apply, recorded in the history; only you give it, a session is always recorded under its own name"
   },
   {
     "id": "images.overview.counts",

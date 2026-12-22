@@ -197,7 +197,7 @@
   {
     "id": "images.param.author",
     "description": "Help of the parameter author",
-    "other": "l'agent dont tu appliques le tri, noté dans l'historique ; une session est toujours notée sous son propre nom"
+    "other": "la session dont tu appliques le tri, notée dans l'historique ; toi seul le donnes, une session est toujours notée sous son propre nom"
   },
   {
     "id": "images.overview.counts",

@@ -95,8 +95,8 @@ func writeOperations() []contracts.Operation[*bank] {
 		}, messaged(store)).WithText(storeText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationTriage, Help: "images.op.triage", Resource: contracts.ResourceConnection, Effect: contracts.EffectWrite, Proposable: true,
-			Params: append([]contracts.OperationParam{bankParam(), lotParam(), requiredValue(paramChanges)},
-				optionalValues(paramSummary, paramSteps, paramAuthor)...),
+			Params: append([]contracts.OperationParam{bankParam(), lotParam(), requiredValue(paramChanges), authorParam()},
+				optionalValues(paramSummary, paramSteps)...),
 		}, messaged(triage)).WithText(triageText),
 	}
 }
@@ -111,6 +111,10 @@ func bankParam() contracts.OperationParam {
 
 func lotParam() contracts.OperationParam {
 	return contracts.OperationParam{Name: paramLot, Help: helpOf(paramLot), Role: contracts.ParamScopedPath, Required: true}
+}
+
+func authorParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramAuthor, Help: helpOf(paramAuthor), Role: contracts.ParamValue, OperatorOnly: true}
 }
 
 func requiredValue(name string) contracts.OperationParam {

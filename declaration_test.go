@@ -27,6 +27,9 @@ func TestOnlyATriageIsProposedAndEveryWriteNamesItsLot(t *testing.T) {
 		}
 		scoped := false
 		for _, param := range spec.Params {
+			if param.OperatorOnly != (param.Name == paramAuthor) {
+				t.Errorf("%s --%s: kept for the operator = %v", spec.Name, param.Name, param.OperatorOnly)
+			}
 			scoped = scoped || param.Role == contracts.ParamScopedPath && param.Required
 		}
 		if scoped != (spec.Effect == contracts.EffectWrite) {

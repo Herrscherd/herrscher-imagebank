@@ -315,18 +315,19 @@ func (b *bank) samePrompt(ctx context.Context, item *entry) ([]entry, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return near, nil
 	}
-	page, err := b.page(ctx, url.Values{
-		paramProject: {item.Project},
-		"text":       {openingOf(prompt)},
-		paramLimit:   {strconv.Itoa(maxLimit)},
-	})
-	if err != nil {
-		return nil, err
-	}
-	for index := range page.Entries {
-		other := &page.Entries[index]
-		if other.ID != item.ID && other.prompt() == prompt && len(near) < maxNear {
+	for entries, err := range b.pages(ctx, url.Values{paramProject: {item.Project}, "text": {openingOf(prompt)}}) {
+		if err != nil {
+			return nil, err
+		}
+		for index := range entries {
+			other := &entries[index]
+			if other.ID == item.ID || other.prompt() != prompt {
+				continue
+			}
 			near = append(near, *other)
+			if len(near) == maxNear {
+				return near, nil
+			}
 		}
 	}
 	return near, nil

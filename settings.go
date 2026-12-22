@@ -76,14 +76,14 @@ func actorOf(principal, owner string) string {
 	if session, isSession := strings.CutPrefix(principal, sessionPrefix); isSession {
 		return agentPrefix + journalLabel(session)
 	}
-	if principal == "" || principal == localPrincipal || strings.HasPrefix(principal, devicePrefix) {
+	if speaksForTheOwner(principal) {
 		return owner
 	}
 	return journalLabel(principal)
 }
 
 func speaksForTheOwner(principal string) bool {
-	return !strings.HasPrefix(principal, sessionPrefix)
+	return principal == "" || principal == localPrincipal || strings.HasPrefix(principal, devicePrefix)
 }
 
 func journalLabel(name string) string {

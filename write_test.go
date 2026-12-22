@@ -104,15 +104,35 @@ func TestTriageKeepsANoteThatIsAlreadyThere(t *testing.T) {
 }
 
 func TestATriageIsSignedByItsAuthorAndASessionCannotBorrowAName(t *testing.T) {
-	for principal, want := range map[string]string{"local": "agent:pixel", "device:phone": "agent:pixel", "session:nova": "agent:nova"} {
+	for principal, want := range map[string]string{
+		"local": "agent:pixel-art", "device:phone": "agent:pixel-art", "session:nova": "agent:nova", "discord:42": "discord:42",
+	} {
 		fake := gallery()
 		ctx := contracts.WithPrincipal(t.Context(), principal)
 		answered[triageAnswer](ctx, t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
-			paramChanges: `[{"id":5,"status":"keep"}]`, paramAuthor: "pixel",
+			paramChanges: `[{"id":5,"status":"keep"}]`, paramAuthor: "pixel art",
 		}))
 		if got := fake.writes[0].actor; got != want {
 			t.Errorf("%s: actor = %q, want %q", principal, got, want)
 		}
+	}
+}
+
+func TestATriageSignedByNobodyIsRefused(t *testing.T) {
+	fake := gallery()
+	_, err := served(t, fake).Run(t.Context(), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
+		paramChanges: `[{"id":5,"status":"keep"}]`, paramAuthor: "",
+	}))
+	if refused, isValue := errors.AsType[*ValueError](err); !isValue || refused.Param != paramAuthor || len(fake.writes) != 0 {
+		t.Errorf("error = %v with %d writes, want --author refused", err, len(fake.writes))
+	}
+}
+
+func TestStoreRefusesANameTheLotAlreadyHolds(t *testing.T) {
+	fake := gallery()
+	_, err := served(t, fake).Run(t.Context(), operationStore, callOf(t, operationStore, knightLot, map[string]string{paramName: "sprite-5"}))
+	if !errors.Is(err, ErrNameTaken) || len(fake.writes) != 0 {
+		t.Errorf("error = %v with %d writes, want the name refused", err, len(fake.writes))
 	}
 }
 
@@ -131,13 +151,17 @@ func TestATriageStoppedHalfwaySaysHowFarItWent(t *testing.T) {
 func TestTriageRefusesChangesItCannotApply(t *testing.T) {
 	fake := gallery()
 	instance := served(t, fake)
+	if _, err := instance.Run(t.Context(), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{paramChanges: "[]"})); !errors.Is(err, ErrNothingToChange) {
+		t.Errorf("no change: error = %v, want ErrNothingToChange", err)
+	}
 	for name, changes := range map[string]string{
-		"not JSON": "keep 5", "no change": "[]", "unreviewed": `[{"id":5,"status":"unreviewed"}]`,
+		"not JSON": "keep 5", "unreviewed": `[{"id":5,"status":"unreviewed"}]`,
 		"no verdict": `[{"id":5}]`, "twice the same image": `[{"id":5,"status":"keep"},{"id":5,"status":"reject"}]`,
 		"too many": "[" + strings.TrimSuffix(strings.Repeat(`{"id":5,"status":"keep"},`, maxChanges+1), ",") + "]",
 	} {
-		if _, err := instance.Run(t.Context(), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{paramChanges: changes})); err == nil {
-			t.Errorf("%s: accepted", name)
+		_, err := instance.Run(t.Context(), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{paramChanges: changes}))
+		if refused, isValue := errors.AsType[*ValueError](err); !isValue || refused.Param != paramChanges {
+			t.Errorf("%s: error = %v, want --changes refused", name, err)
 		}
 	}
 	if len(fake.writes) != 0 {

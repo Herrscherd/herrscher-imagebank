@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -73,7 +74,9 @@ func TestSearchGivesTheImagesThatMatch(t *testing.T) {
 		"a lowest rating":                  {map[string]string{paramRating: "4"}, []int64{3}, 1, nil},
 		"no rating asked":                  {map[string]string{paramRating: "0"}, []int64{5, 4, 3, 2, 1}, 5, nil},
 		"a name in another case":           {map[string]string{paramFind: "sword"}, []int64{3}, 1, nil},
-		"a tag":                            {map[string]string{paramFind: "HUD"}, []int64{3}, 1, nil},
+		"a word of a tag":                  {map[string]string{paramFind: "HUD"}, []int64{3}, 1, nil},
+		"a tag":                            {map[string]string{paramTag: "hud"}, []int64{3}, 1, nil},
+		"a tag no image carries":           {map[string]string{paramTag: "hu"}, []int64{}, 0, nil},
 		"a note":                           {map[string]string{paramFind: "edges"}, []int64{3}, 1, nil},
 		"a prompt":                         {map[string]string{paramFind: "side view"}, []int64{2}, 1, nil},
 		"the start of a hash":              {map[string]string{paramFind: "4aaa"}, []int64{4}, 1, nil},
@@ -120,6 +123,30 @@ func TestShowGivesTheHistoryAndTheImagesOfTheSamePromptInTheProject(t *testing.T
 	}
 	if near := idsOf(detail.Near); !slices.Equal(near, []int64{4}) {
 		t.Errorf("near = %v, want 4 alone: 2 has another prompt, 1 another project", near)
+	}
+}
+
+func TestShowFindsTheSamePromptPastTheFirstPage(t *testing.T) {
+	fake := &fakeBank{entries: []entry{sprite(1, "game/heroes", "a knight")}}
+	for id := int64(2); id <= walkPageSize+1; id++ {
+		fake.entries = append(fake.entries, sprite(id, "game/heroes", "a knight, side view"))
+	}
+	fake.entries = append(fake.entries, sprite(walkPageSize+2, "game/heroes", "a knight"))
+	values := map[string]string{paramEntry: strconv.Itoa(walkPageSize + 2)}
+	detail := answered[entryDetail](t.Context(), t, served(t, fake), operationShow, callOf(t, operationShow, "", values))
+	if near := idsOf(detail.Near); !slices.Equal(near, []int64{1}) {
+		t.Errorf("near = %v, want 1, on the second page of the selection", near)
+	}
+}
+
+func TestShowGivesAFewImagesOfAPromptThatHasMany(t *testing.T) {
+	fake := &fakeBank{}
+	for id := range int64(maxNear + 5) {
+		fake.entries = append(fake.entries, sprite(id+1, "game/heroes", "a knight"))
+	}
+	detail := answered[entryDetail](t.Context(), t, served(t, fake), operationShow, callOf(t, operationShow, "", map[string]string{paramEntry: "1"}))
+	if len(detail.Near) != maxNear {
+		t.Errorf("%d images near, want %d", len(detail.Near), maxNear)
 	}
 }
 

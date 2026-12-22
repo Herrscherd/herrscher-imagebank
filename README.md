@@ -48,7 +48,12 @@ and never give a partial answer.
 transaction over several images, so a triage it stops halfway fails with
 `PartialTriageError`, which says how many images were written. Applying the same
 triage again is safe. A reason becomes the note of an image only when that image
-has none: a note already there is never replaced.
+has none: a note already there is never replaced. The `summary` and the `steps` are
+for whoever decides on a proposed triage: herrscher keeps them with the proposal
+and shows them, and the bank never receives them.
+
+The pages of `search` follow an `offset`, so an image added between two pages
+moves the following ones by one place.
 
 ## Who the history names
 
@@ -57,8 +62,10 @@ has none: a note already there is never replaced.
 | you, from the shell or a client | the `owner` setting |
 | a session named `pixel` | `agent:pixel` |
 | you, applying a triage with `--author pixel` | `agent:pixel` |
+| you, keeping a proposal with `images keep` | the `owner` setting |
 
-A session cannot use `--author`: its writes always carry its own name. An image
+Only you give `--author`: herrscher refuses it from a session, in a call as in a
+proposal, so the writes of a session always carry its own name. An image
 that a session stores with a generator also keeps the name of that session, in
 the options of its generation.
 

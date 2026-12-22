@@ -2,6 +2,7 @@ package imagebank
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -139,29 +140,55 @@ func (f *fakeBank) withEntry(use func(http.ResponseWriter, *entry)) http.Handler
 
 func (f *fakeBank) list(answer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
+	if place := query.Get("project"); place != "" && !slices.ContainsFunc(f.entries, func(item entry) bool {
+		return item.Project == place && admits(query.Get("collection"), item.Collection)
+	}) {
+		answer.WriteHeader(http.StatusNotFound)
+		return
+	}
 	least := f.numberOf(query.Get("min_rating"))
 	matches := []entry{}
 	for index := range f.entries {
 		item := f.entries[index]
 		if admits(query.Get("project"), item.Project) && admits(query.Get("collection"), item.Collection) &&
 			admits(query.Get("status"), string(item.Annotation.Status)) && admits(query.Get("generator"), item.generator()) &&
-			item.Annotation.Rating >= least && strings.Contains(item.prompt(), query.Get("text")) {
+			item.Annotation.Rating >= least && carries(&item, query["tag"]) && writes(&item, query.Get("text")) {
 			matches = append(matches, item)
 		}
 	}
+	slices.SortFunc(matches, func(left, right entry) int { return cmp.Compare(right.ID, left.ID) })
 	limit := f.numberOf(query.Get("limit"))
 	start := f.numberOf(query.Get("offset"))
 	total := any(len(matches))
 	if cursor := query.Get("after"); cursor != "" {
-		start = f.numberOf(strings.TrimPrefix(cursor, "cursor-"))
+		last, err := strconv.ParseInt(cursor, 36, 64)
+		if err != nil {
+			answer.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		matches = slices.DeleteFunc(matches, func(item entry) bool { return item.ID >= last })
 		total = nil
 	}
 	end := min(start+limit, len(matches))
 	var next any
 	if end < len(matches) {
-		next = "cursor-" + strconv.Itoa(end)
+		next = strconv.FormatInt(matches[end-1].ID, 36)
 	}
 	f.reply(answer, map[string]any{"entries": matches[min(start, end):end], "total": total, "next": next})
+}
+
+func carries(item *entry, tags []string) bool {
+	return !slices.ContainsFunc(tags, func(tag string) bool { return !slices.Contains(item.Annotation.Tags, tag) })
+}
+
+func writes(item *entry, text string) bool {
+	texts := []string{item.Name, item.Annotation.Note, item.prompt()}
+	if item.Generation != nil {
+		texts = append(texts, item.Generation.Negative)
+	}
+	return slices.ContainsFunc(texts, func(held string) bool {
+		return strings.Contains(strings.ToLower(held), strings.ToLower(text))
+	})
 }
 
 func admits(wanted, held string) bool {
@@ -197,6 +224,12 @@ func (f *fakeBank) store(answer http.ResponseWriter, request *http.Request) {
 	f.check(errors.Join(err, file.Close()))
 	if err := json.Unmarshal([]byte(request.FormValue("entry")), &write.form); err != nil {
 		answer.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if slices.ContainsFunc(f.entries, func(item entry) bool {
+		return item.Project == write.form.Project && item.Collection == write.form.Collection && item.Name == write.form.Name
+	}) {
+		answer.WriteHeader(http.StatusConflict)
 		return
 	}
 	f.writes = append(f.writes, write)
