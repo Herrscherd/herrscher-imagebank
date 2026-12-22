@@ -202,7 +202,7 @@
   {
     "id": "images.overview.counts",
     "description": "First line of images overview",
-    "other": "{{.Total}} images: {{.Unreviewed}} to review, {{.Keep}} kept, {{.Maybe}} maybe, {{.Reject}} rejected"
+    "other": "images: {{.Total}} (to sort: {{.Unreviewed}}, kept: {{.Keep}}, maybe: {{.Maybe}}, rejected: {{.Reject}})"
   },
   {
     "id": "images.search.empty",
@@ -222,7 +222,7 @@
   {
     "id": "images.triage.applied",
     "description": "Answer of images triage",
-    "other": "{{.Changed}} images sorted in {{.Lot}}: {{.Keep}} kept, {{.Maybe}} maybe, {{.Reject}} rejected"
+    "other": "{{.Lot}}, images sorted: {{.Changed}} (kept: {{.Keep}}, maybe: {{.Maybe}}, rejected: {{.Reject}})"
   },
   {
     "id": "images.error.unreachable",

@@ -202,7 +202,7 @@
   {
     "id": "images.overview.counts",
     "description": "First line of images overview",
-    "other": "{{.Total}} images : {{.Unreviewed}} à trier, {{.Keep}} gardées, {{.Maybe}} à revoir, {{.Reject}} rejetées"
+    "other": "images : {{.Total}} (à trier : {{.Unreviewed}}, gardées : {{.Keep}}, à revoir : {{.Maybe}}, rejetées : {{.Reject}})"
   },
   {
     "id": "images.search.empty",
@@ -222,7 +222,7 @@
   {
     "id": "images.triage.applied",
     "description": "Answer of images triage",
-    "other": "{{.Changed}} images triées dans {{.Lot}} : {{.Keep}} gardées, {{.Maybe}} à revoir, {{.Reject}} rejetées"
+    "other": "{{.Lot}}, images triées : {{.Changed}} (gardées : {{.Keep}}, à revoir : {{.Maybe}}, rejetées : {{.Reject}})"
   },
   {
     "id": "images.error.unreachable",
