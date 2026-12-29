@@ -17,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const (
@@ -51,41 +53,41 @@ func (e *PartialTriageError) Unwrap() error {
 	return e.Cause
 }
 
-func annotate(ctx context.Context, target *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func annotate(ctx context.Context, target *bank, call connector.OperationCall) (connector.OperationOutput, error) {
 	place, err := lotOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	number, err := entryIDOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	change, err := changeOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	found, err := target.entry(ctx, number)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if found.lot() != place.String() {
-		return contracts.OperationOutput{}, ErrOutsideLot
+		return connector.OperationOutput{}, ErrOutsideLot
 	}
 	if err := target.annotate(ctx, number, target.actor(ctx), &change); err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	return target.detailAfterWrite(ctx, number)
 }
 
-func (b *bank) detailAfterWrite(ctx context.Context, number int64) (contracts.OperationOutput, error) {
+func (b *bank) detailAfterWrite(ctx context.Context, number int64) (connector.OperationOutput, error) {
 	shown, err := b.detail(ctx, number)
 	if err != nil {
-		return contracts.OperationOutput{}, fmt.Errorf("%w: %w", ErrWrittenUnread, afterWrite(err))
+		return connector.OperationOutput{}, fmt.Errorf("%w: %w", ErrWrittenUnread, afterWrite(err))
 	}
 	return shown, nil
 }
 
-func changeOf(call contracts.OperationCall) (annotationChange, error) {
+func changeOf(call connector.OperationCall) (annotationChange, error) {
 	var change annotationChange
 	if raw, given := call.Value(paramStatus); given {
 		status, err := parseVerdict(raw)
@@ -117,26 +119,26 @@ func changeOf(call contracts.OperationCall) (annotationChange, error) {
 	return change, nil
 }
 
-func store(ctx context.Context, target *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func store(ctx context.Context, target *bank, call connector.OperationCall) (connector.OperationOutput, error) {
 	place, err := lotOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	made, err := generationOf(call, contracts.PrincipalFrom(ctx))
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	file, given := call.Source(paramFile)
 	if !given {
-		return contracts.OperationOutput{}, contracts.ErrMissingParam
+		return connector.OperationOutput{}, connector.ErrMissingParam
 	}
 	name, err := nameOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	content, err := io.ReadAll(file)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if name == "" {
 		digest := sha256.Sum256(content)
@@ -148,12 +150,12 @@ func store(ctx context.Context, target *bank, call contracts.OperationCall) (con
 	}
 	stored, err := target.add(ctx, content, &form)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: stored}, nil
+	return connector.OperationOutput{Data: stored}, nil
 }
 
-func nameOf(call contracts.OperationCall) (string, error) {
+func nameOf(call connector.OperationCall) (string, error) {
 	name, _ := call.Value(paramName)
 	if strings.TrimSpace(name) == "" {
 		return "", nil
@@ -168,7 +170,7 @@ func isUnnameable(letter rune) bool {
 	return letter == '/' || unicode.In(letter, unicode.Cc, unicode.Cf) && !unicode.Is(unicode.Join_Control, letter)
 }
 
-func generationOf(call contracts.OperationCall, principal string) (generation, error) {
+func generationOf(call connector.OperationCall, principal string) (generation, error) {
 	generator, generatorErr := slugOf(call, paramGenerator)
 	prompt, promptErr := textOf(call, paramPrompt)
 	negative, negativeErr := textOf(call, paramNegative)
@@ -214,35 +216,35 @@ func (g *generation) keepSession(principal string) error {
 }
 
 type triageAnswer struct {
-	Lot     string                  `json:"lot"`
-	Changed int                     `json:"changed"`
-	Counts  contracts.GalleryCounts `json:"counts"`
+	Lot     string           `json:"lot"`
+	Changed int              `json:"changed"`
+	Counts  ui.GalleryCounts `json:"counts"`
 }
 
-func triage(ctx context.Context, target *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func triage(ctx context.Context, target *bank, call connector.OperationCall) (connector.OperationOutput, error) {
 	place, err := lotOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	changes, err := proposedChanges(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	actor, err := target.triageActor(ctx, call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	held, err := target.annotationsOf(ctx, place)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	for index := range changes {
 		judged, isHeld := held[changes[index].ID]
 		if !isHeld {
-			return contracts.OperationOutput{}, ErrOutsideLot
+			return connector.OperationOutput{}, ErrOutsideLot
 		}
 		if judged.tagsWith(changes[index].Tags) > maxTagsPerImage {
-			return contracts.OperationOutput{}, &ValueError{Param: paramChanges}
+			return connector.OperationOutput{}, &ValueError{Param: paramChanges}
 		}
 	}
 	answer := triageAnswer{Lot: place.String()}
@@ -250,17 +252,17 @@ func triage(ctx context.Context, target *bank, call contracts.OperationCall) (co
 		proposed := &changes[index]
 		if err := target.judge(ctx, actor, proposed); err != nil {
 			if answer.Changed == 0 {
-				return contracts.OperationOutput{}, err
+				return connector.OperationOutput{}, err
 			}
-			return contracts.OperationOutput{}, &PartialTriageError{Written: answer.Changed, Asked: len(changes), Cause: afterWrite(err)}
+			return connector.OperationOutput{}, &PartialTriageError{Written: answer.Changed, Asked: len(changes), Cause: afterWrite(err)}
 		}
 		answer.Changed++
 		count(&answer.Counts, proposed.Status)
 	}
-	return contracts.OperationOutput{Data: answer}, nil
+	return connector.OperationOutput{Data: answer}, nil
 }
 
-func (b *bank) judge(ctx context.Context, actor string, proposed *contracts.GalleryTriageChange) error {
+func (b *bank) judge(ctx context.Context, actor string, proposed *ui.GalleryTriageChange) error {
 	return b.annotate(ctx, proposed.ID, actor, &annotationChange{
 		Status:      proposed.Status,
 		NoteIfEmpty: noteOf(proposed),
@@ -268,11 +270,11 @@ func (b *bank) judge(ctx context.Context, actor string, proposed *contracts.Gall
 	})
 }
 
-func noteOf(change *contracts.GalleryTriageChange) string {
+func noteOf(change *ui.GalleryTriageChange) string {
 	return strings.TrimSpace(change.Reason)
 }
 
-func (b *bank) triageActor(ctx context.Context, call contracts.OperationCall) (string, error) {
+func (b *bank) triageActor(ctx context.Context, call connector.OperationCall) (string, error) {
 	author, given := call.Value(paramAuthor)
 	if !given || !speaksForTheOwner(contracts.PrincipalFrom(ctx)) {
 		return b.actor(ctx), nil
@@ -291,7 +293,7 @@ func (b *bank) annotationsOf(ctx context.Context, place lot) (map[int64]annotati
 	return held, err
 }
 
-func proposedChanges(call contracts.OperationCall) ([]contracts.GalleryTriageChange, error) {
+func proposedChanges(call connector.OperationCall) ([]ui.GalleryTriageChange, error) {
 	raw, _ := call.Value(paramChanges)
 	changes, err := decodedChanges(raw)
 	if err != nil {
@@ -314,10 +316,10 @@ func proposedChanges(call contracts.OperationCall) ([]contracts.GalleryTriageCha
 	return changes, nil
 }
 
-func decodedChanges(raw string) ([]contracts.GalleryTriageChange, error) {
+func decodedChanges(raw string) ([]ui.GalleryTriageChange, error) {
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	var changes []contracts.GalleryTriageChange
+	var changes []ui.GalleryTriageChange
 	if err := decoder.Decode(&changes); err != nil {
 		return nil, err
 	}
@@ -327,11 +329,11 @@ func decodedChanges(raw string) ([]contracts.GalleryTriageChange, error) {
 	return changes, nil
 }
 
-func isWritable(change *contracts.GalleryTriageChange) bool {
+func isWritable(change *ui.GalleryTriageChange) bool {
 	return decides(change) && len(noteOf(change)) <= maxTextBytes && len(change.Tags) <= maxTagsPerChange &&
 		!slices.ContainsFunc(change.Tags, func(tag string) bool { return !isSlug(tag) })
 }
 
-func decides(change *contracts.GalleryTriageChange) bool {
-	return change.Status == contracts.GalleryKeep || change.Status == contracts.GalleryMaybe || change.Status == contracts.GalleryReject
+func decides(change *ui.GalleryTriageChange) bool {
+	return change.Status == ui.GalleryKeep || change.Status == ui.GalleryMaybe || change.Status == ui.GalleryReject
 }

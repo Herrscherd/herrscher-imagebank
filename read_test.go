@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 func idsOf(entries []entry) []int64 {
@@ -28,7 +29,7 @@ func idsOf(entries []entry) []int64 {
 func gallery() *fakeBank {
 	named := sprite(3, "game/icons", "")
 	named.Name = "Sword"
-	named.Annotation = annotation{Status: contracts.GalleryKeep, Rating: 4, Note: "clean edges", Tags: []string{"hud"}}
+	named.Annotation = annotation{Status: ui.GalleryKeep, Rating: 4, Note: "clean edges", Tags: []string{"hud"}}
 	return &fakeBank{
 		entries: []entry{
 			sprite(5, "game/heroes", "a red knight"), sprite(4, "game/heroes", "a red knight"),
@@ -43,11 +44,11 @@ func TestOverviewCountsEveryPageOfTheBank(t *testing.T) {
 	for id := int64(walkPageSize + 2); id > 0; id-- {
 		fake.entries = append(fake.entries, sprite(id, "game/heroes", "a knight"))
 	}
-	fake.entries[1].Annotation.Status = contracts.GalleryReject
-	fake.entries[2].Annotation.Status = contracts.GalleryMaybe
+	fake.entries[1].Annotation.Status = ui.GalleryReject
+	fake.entries[2].Annotation.Status = ui.GalleryMaybe
 	fake.entries = append(fake.entries, sprite(1000, "web/icons", ""))
-	view := answered[contracts.GalleryOverview](t.Context(), t, served(t, fake), operationOverview, callOf(t, operationOverview, "", nil))
-	if want := (contracts.GalleryCounts{Unreviewed: walkPageSize + 1, Maybe: 1, Reject: 1}); view.Total != walkPageSize+3 || view.Counts != want {
+	view := answered[ui.GalleryOverview](t.Context(), t, served(t, fake), operationOverview, callOf(t, operationOverview, "", nil))
+	if want := (ui.GalleryCounts{Unreviewed: walkPageSize + 1, Maybe: 1, Reject: 1}); view.Total != walkPageSize+3 || view.Counts != want {
 		t.Errorf("total %d and counts %+v, want every entry of both pages", view.Total, view.Counts)
 	}
 	if len(view.Projects) != 2 || view.Projects[0].Count != walkPageSize+2 {
@@ -56,7 +57,7 @@ func TestOverviewCountsEveryPageOfTheBank(t *testing.T) {
 	if cover := view.Projects[0].Collections[0].Cover; cover != hashOfID(walkPageSize+2) {
 		t.Errorf("cover = %q, want the newest image", cover)
 	}
-	want := []contracts.GalleryGenerator{{Name: "pixellab", Count: walkPageSize + 2}, {Name: "", Count: 1}}
+	want := []ui.GalleryGenerator{{Name: "pixellab", Count: walkPageSize + 2}, {Name: "", Count: 1}}
 	if !slices.Equal(view.Generators, want) {
 		t.Errorf("generators = %+v, want %+v", view.Generators, want)
 	}
@@ -122,7 +123,7 @@ func nextOf(answer *searchAnswer) string {
 
 func (f *fakeBank) judgeAndAdd(judged int64) {
 	place := slices.IndexFunc(f.entries, func(item entry) bool { return item.ID == judged })
-	f.entries[place].Annotation.Status = contracts.GalleryReject
+	f.entries[place].Annotation.Status = ui.GalleryReject
 	if len(f.entries) < 6 {
 		added := sprite(int64(len(f.entries)+1), "game/icons", "")
 		added.CreatedAt = fakeStart().Add(time.Hour)
@@ -146,7 +147,7 @@ func TestThePagesOfASearchHoldWhileTheBankChanges(t *testing.T) {
 			}
 			fake.entries[1].CreatedAt = fake.entries[3].CreatedAt.Add(time.Second / 2)
 			instance := served(t, fake)
-			values := map[string]string{paramStatus: string(contracts.GalleryUnreviewed), paramLimit: "1"}
+			values := map[string]string{paramStatus: string(ui.GalleryUnreviewed), paramLimit: "1"}
 			maps.Copy(values, want.values)
 			given := []int64{}
 			for len(given) <= len(want.ids) {
@@ -166,7 +167,7 @@ func TestThePagesOfASearchHoldWhileTheBankChanges(t *testing.T) {
 }
 
 func TestASelectionIsReadUpTo50000Images(t *testing.T) {
-	view := answered[contracts.GalleryOverview](t.Context(), t, served(t, &fakeBank{flood: 50_000}), operationOverview, callOf(t, operationOverview, "", nil))
+	view := answered[ui.GalleryOverview](t.Context(), t, served(t, &fakeBank{flood: 50_000}), operationOverview, callOf(t, operationOverview, "", nil))
 	if view.Total != 50_000 {
 		t.Errorf("%d images counted, want 50,000", view.Total)
 	}
@@ -182,7 +183,7 @@ func TestAPageTooHeavyIsAskedAgainWithFewerImages(t *testing.T) {
 		fake.entries = append(fake.entries, sprite(id+1, "game/heroes", "a knight"))
 	}
 	instance := served(t, fake)
-	view := answered[contracts.GalleryOverview](t.Context(), t, instance, operationOverview, callOf(t, operationOverview, "", nil))
+	view := answered[ui.GalleryOverview](t.Context(), t, instance, operationOverview, callOf(t, operationOverview, "", nil))
 	if view.Total != 600 || fake.lists != 4 {
 		t.Errorf("%d images in %d requests, want 600 in 4: one too heavy, then 250, 250 and 100", view.Total, fake.lists)
 	}
@@ -245,7 +246,7 @@ func TestContentGivesAnImageUpTo11MiB(t *testing.T) {
 		t.Errorf("11 MiB: %v", err)
 	}
 	fake.images[hashOfID(5)] = make([]byte, 11<<20+1)
-	if _, err := instance.Run(t.Context(), operationContent, call); !errors.Is(err, contracts.ErrConnectorTooLarge) {
+	if _, err := instance.Run(t.Context(), operationContent, call); !errors.Is(err, connector.ErrTooLarge) {
 		t.Errorf("one byte more: error = %v, want ErrConnectorTooLarge", err)
 	}
 }
@@ -369,9 +370,9 @@ func TestEachRefusalOfTheBankHasItsOwnError(t *testing.T) {
 	fake := gallery()
 	instance := served(t, fake)
 	for status, want := range map[int]error{
-		http.StatusNotFound:              contracts.ErrConnectorNotFound,
+		http.StatusNotFound:              connector.ErrNotFound,
 		http.StatusConflict:              ErrNameTaken,
-		http.StatusRequestEntityTooLarge: contracts.ErrConnectorTooLarge,
+		http.StatusRequestEntityTooLarge: connector.ErrTooLarge,
 		http.StatusUnsupportedMediaType:  ErrImageFormat,
 		http.StatusServiceUnavailable:    ErrBankBusy,
 	} {
@@ -390,12 +391,12 @@ func TestEachRefusalOfTheBankHasItsOwnError(t *testing.T) {
 	}
 }
 
-func everyCall(t *testing.T) map[string]contracts.OperationCall {
+func everyCall(t *testing.T) map[string]connector.OperationCall {
 	t.Helper()
 	entryValue := map[string]string{paramEntry: "5"}
 	annotated := maps.Clone(entryValue)
 	annotated[paramStatus] = "keep"
-	return map[string]contracts.OperationCall{
+	return map[string]connector.OperationCall{
 		operationOverview: callOf(t, operationOverview, "", nil),
 		operationSearch:   callOf(t, operationSearch, "", nil),
 		operationShow:     callOf(t, operationShow, "", entryValue),
@@ -418,7 +419,7 @@ func TestAStoppedBankIsReportedAsNeverReached(t *testing.T) {
 	instance := connected(t, filepath.Join(t.TempDir(), "absent.sock"))
 	for operation, call := range everyCall(t) {
 		_, err := instance.Run(t.Context(), operation, call)
-		if !errors.Is(err, ErrBankUnreachable) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+		if !errors.Is(err, ErrBankUnreachable) || !errors.Is(err, connector.ErrUnsent) {
 			t.Errorf("%s: error = %v, want the bank unreachable and nothing sent", operation, err)
 		}
 	}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -83,10 +83,10 @@ func withMessage(err error) error {
 	return err
 }
 
-type bankOperation func(context.Context, *bank, contracts.OperationCall) (contracts.OperationOutput, error)
+type bankOperation func(context.Context, *bank, connector.OperationCall) (connector.OperationOutput, error)
 
 func messaged(run bankOperation) bankOperation {
-	return func(ctx context.Context, target *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, target *bank, call connector.OperationCall) (connector.OperationOutput, error) {
 		output, err := run(ctx, target, call)
 		return output, withMessage(err)
 	}

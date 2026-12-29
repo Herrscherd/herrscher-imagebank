@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -96,7 +96,7 @@ func journalLabel(name string) string {
 	return label[:min(len(label), maxActorName)]
 }
 
-func connectionOf(config contracts.ConnectorConfig) (*bank, error) {
+func connectionOf(config connector.Config) (*bank, error) {
 	socket, err := bankSocket(config.Settings.Get(settingSocket), os.Getenv, os.UserHomeDir)
 	if err != nil {
 		return nil, withMessage(err)

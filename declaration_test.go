@@ -9,15 +9,18 @@ import (
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
 	"github.com/Herrscherd/herrscher-contracts/i18n"
 	"github.com/Herrscherd/herrscher-contracts/i18n/i18ntest"
+	"github.com/Herrscherd/herrscher-contracts/plugin"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
-	connector := Connector()
-	connectortest.CheckConnectorDeclarations(t, connector)
-	if err := contracts.ValidateFamily(connector.Family(), []string{"session", "agent"}, nil); err != nil {
+	conn := Connector()
+	connectortest.CheckConnectorDeclarations(t, conn)
+	if err := connector.ValidateFamily(conn.Family(), []string{"session", "agent"}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -32,7 +35,7 @@ func TestOnlyATriageIsProposedAndEveryWriteNamesItsLot(t *testing.T) {
 			if param.OperatorOnly != (param.Name == paramAuthor) {
 				t.Errorf("%s --%s: kept for the operator = %v", spec.Name, param.Name, param.OperatorOnly)
 			}
-			scoped = scoped || param.Role == contracts.ParamScopedPath && param.Required
+			scoped = scoped || param.Role == connector.ParamScopedPath && param.Required
 		}
 		if scoped != (spec.Effect == contracts.EffectWrite) {
 			t.Errorf("%s: effect %v with a required lot = %v", spec.Name, spec.Effect, scoped)
@@ -41,11 +44,11 @@ func TestOnlyATriageIsProposedAndEveryWriteNamesItsLot(t *testing.T) {
 }
 
 func TestTheInterfaceLoadsAndItsVerbIsDeclared(t *testing.T) {
-	plugin := pluginDeclaration()
-	if err := contracts.ValidateUI(&plugin); err != nil {
+	registered := pluginDeclaration()
+	if err := plugin.ValidateUI(&registered); err != nil {
 		t.Fatal(err)
 	}
-	bundle, err := contracts.LoadUI(&plugin)
+	bundle, err := plugin.LoadUI(&registered)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,13 +59,13 @@ func TestTheInterfaceLoadsAndItsVerbIsDeclared(t *testing.T) {
 	if err := bundle.CheckVerbs(verbs); err != nil {
 		t.Fatal(err)
 	}
-	if writes := bundle.Declaration.Views[0].Root.Writes; !slices.Equal(writes, contracts.GalleryWrites()) {
-		t.Errorf("writes = %v, want all of %v: the bank answers each", writes, contracts.GalleryWrites())
+	if writes := bundle.Declaration.Views[0].Root.Writes; !slices.Equal(writes, ui.GalleryWrites()) {
+		t.Errorf("writes = %v, want all of %v: the bank answers each", writes, ui.GalleryWrites())
 	}
 }
 
 func TestTheGalleryDrawsWhatTheBankAnswers(t *testing.T) {
-	connectortest.CheckGallery(t, Connector(), contracts.GalleryWrites()...)
+	connectortest.CheckGallery(t, Connector(), ui.GalleryWrites()...)
 	fake := gallery()
 	fake.images[hashOfID(5)] = []byte(pngFile)
 	instance := served(t, fake)
@@ -71,7 +74,7 @@ func TestTheGalleryDrawsWhatTheBankAnswers(t *testing.T) {
 		operationShow:    {paramEntry: "5"},
 		operationContent: {paramHash: hashOfID(5)},
 	}
-	for _, operation := range contracts.GalleryReads() {
+	for _, operation := range ui.GalleryReads() {
 		name := string(operation)
 		output, err := instance.Run(t.Context(), name, callOf(t, name, "", values[name]))
 		if err != nil {
@@ -86,26 +89,26 @@ func TestTheGalleryDrawsAnImageWithNothingNear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connectortest.CheckGalleryAnswer(t, contracts.GalleryShowRead, output.Data)
+	connectortest.CheckGalleryAnswer(t, ui.GalleryShowRead, output.Data)
 }
 
 func TestTheGalleryDrawsTheImageItAnnotated(t *testing.T) {
-	values := map[string]string{paramEntry: "5", paramStatus: string(contracts.GalleryKeep)}
+	values := map[string]string{paramEntry: "5", paramStatus: string(ui.GalleryKeep)}
 	output, err := served(t, gallery()).Run(t.Context(), operationAnnotate, callOf(t, operationAnnotate, knightLot, values))
 	if err != nil {
 		t.Fatal(err)
 	}
-	connectortest.CheckGalleryAnswer(t, contracts.GalleryAnnotateWrite, output.Data)
+	connectortest.CheckGalleryAnswer(t, ui.GalleryAnnotateWrite, output.Data)
 }
 
 func TestTheGalleryDrawsAnEmptyBank(t *testing.T) {
 	instance := served(t, &fakeBank{})
 	for _, read := range []struct {
-		operation contracts.GalleryOperation
+		operation ui.GalleryOperation
 		values    map[string]string
 	}{
-		{operation: contracts.GalleryOverviewRead},
-		{operation: contracts.GallerySearchRead, values: map[string]string{paramOrder: orderOldest}},
+		{operation: ui.GalleryOverviewRead},
+		{operation: ui.GallerySearchRead, values: map[string]string{paramOrder: orderOldest}},
 	} {
 		name := string(read.operation)
 		output, err := instance.Run(t.Context(), name, callOf(t, name, "", read.values))
@@ -138,11 +141,11 @@ func TestEveryTextIsWrittenInBothLanguages(t *testing.T) {
 			keys = append(keys, param.Help)
 		}
 	}
-	declared, err := fs.ReadFile(uiRoot{}, contracts.UIDeclarationFile)
+	declared, err := fs.ReadFile(uiRoot{}, ui.DeclarationFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var declaration contracts.UIDeclaration
+	var declaration ui.Declaration
 	if err := json.Unmarshal(declared, &declaration); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +159,7 @@ func TestEveryTextIsWrittenInBothLanguages(t *testing.T) {
 
 func TestATerminalReadsTheImagesOnePerLine(t *testing.T) {
 	kept := sprite(5, "game/heroes", "a knight")
-	kept.Annotation = annotation{Status: contracts.GalleryKeep, Rating: 4, Tags: []string{"hud", "hero"}}
+	kept.Annotation = annotation{Status: ui.GalleryKeep, Rating: 4, Tags: []string{"hud", "hero"}}
 	total, next := 2, cursorOf(&kept)
 	line := strings.Join([]string{"#5", "game/heroes", "sprite-5", "64x64", "keep", "4/5", "hud,hero", hashOfID(5)}, columnGap)
 	for lastLine, answer := range map[string]searchAnswer{
@@ -167,7 +170,7 @@ func TestATerminalReadsTheImagesOnePerLine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		text, err := searchText(contracts.TextView{Data: data, Text: func(key string, params map[string]any) string {
+		text, err := searchText(connector.TextView{Data: data, Text: func(key string, params map[string]any) string {
 			return fmt.Sprint(key, " ", params["Next"])
 		}})
 		if err != nil {
@@ -187,7 +190,7 @@ func TestATerminalReadsWhichWayAChangeCame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := detailText(contracts.TextView{Data: data})
+	text, err := detailText(connector.TextView{Data: data})
 	if err != nil {
 		t.Fatal(err)
 	}

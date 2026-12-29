@@ -17,6 +17,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -153,13 +154,13 @@ func unreachable(ctx context.Context, cause error) error {
 		return cancelled
 	}
 	if dialFailure, isNetwork := errors.AsType[*net.OpError](cause); isNetwork && dialFailure.Op == "dial" {
-		return fmt.Errorf("%w: %w", ErrBankUnreachable, contracts.ErrConnectorUnsent)
+		return fmt.Errorf("%w: %w", ErrBankUnreachable, connector.ErrUnsent)
 	}
 	return ErrBankUnreachable
 }
 
 func afterWrite(cause error) error {
-	if errors.Is(cause, contracts.ErrConnectorUnsent) {
+	if errors.Is(cause, connector.ErrUnsent) {
 		return ErrBankUnreachable
 	}
 	return cause
@@ -174,11 +175,11 @@ type refusalBody struct {
 func refusalOf(response *http.Response) error {
 	switch response.StatusCode {
 	case http.StatusNotFound:
-		return contracts.ErrConnectorNotFound
+		return connector.ErrNotFound
 	case http.StatusConflict:
 		return ErrNameTaken
 	case http.StatusRequestEntityTooLarge:
-		return contracts.ErrConnectorTooLarge
+		return connector.ErrTooLarge
 	case http.StatusUnsupportedMediaType:
 		return ErrImageFormat
 	case http.StatusServiceUnavailable:
