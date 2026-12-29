@@ -6,7 +6,7 @@ declares the Images screen of the desktop client. herrscher does the rest: the
 verbs, the self tools, the access of each agent, the proposals and the local
 files.
 
-Category: connector. Port: `contracts.Connector`. Family: `images`.
+Category: connector. Port: `connector.Connector`. Family: `images`.
 
 ## Setup
 

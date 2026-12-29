@@ -5,13 +5,14 @@ import (
 	"strconv"
 	"strings"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const columnGap = "  "
 
-func overviewText(view contracts.TextView) (string, error) {
-	var read contracts.GalleryOverview
+func overviewText(view connector.TextView) (string, error) {
+	var read ui.GalleryOverview
 	if err := json.Unmarshal(view.Data, &read); err != nil {
 		return "", err
 	}
@@ -42,7 +43,7 @@ func entryLine(item *entry) string {
 	return strings.Join(append(columns, item.Image.Hash), columnGap)
 }
 
-func searchText(view contracts.TextView) (string, error) {
+func searchText(view connector.TextView) (string, error) {
 	var answer searchAnswer
 	if err := json.Unmarshal(view.Data, &answer); err != nil {
 		return "", err
@@ -60,14 +61,14 @@ func searchText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func nextPageLine(view contracts.TextView, answer *searchAnswer) string {
+func nextPageLine(view connector.TextView, answer *searchAnswer) string {
 	if answer.Total == nil {
 		return view.Text("images.search.next", map[string]any{"Next": *answer.Next})
 	}
 	return view.Text("images.search.more", map[string]any{"Total": *answer.Total, "Next": *answer.Next})
 }
 
-func detailText(view contracts.TextView) (string, error) {
+func detailText(view connector.TextView) (string, error) {
 	var detail entryDetail
 	if err := json.Unmarshal(view.Data, &detail); err != nil {
 		return "", err
@@ -89,7 +90,7 @@ func detailText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func storeText(view contracts.TextView) (string, error) {
+func storeText(view connector.TextView) (string, error) {
 	var stored entry
 	if err := json.Unmarshal(view.Data, &stored); err != nil {
 		return "", err
@@ -97,7 +98,7 @@ func storeText(view contracts.TextView) (string, error) {
 	return view.Text("images.store.stored", map[string]any{"ID": stored.ID, "Name": stored.Name, "Lot": stored.lot()}), nil
 }
 
-func triageText(view contracts.TextView) (string, error) {
+func triageText(view connector.TextView) (string, error) {
 	var answer triageAnswer
 	if err := json.Unmarshal(view.Data, &answer); err != nil {
 		return "", err

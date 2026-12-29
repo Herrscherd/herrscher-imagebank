@@ -5,7 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const (
@@ -62,15 +63,15 @@ func (e *ValueError) Error() string {
 	return fmt.Sprintf("--%s holds a value this operation does not take", e.Param)
 }
 
-func parseVerdict(raw string) (contracts.GalleryVerdict, error) {
-	switch status := contracts.GalleryVerdict(raw); status {
-	case contracts.GalleryUnreviewed, contracts.GalleryKeep, contracts.GalleryMaybe, contracts.GalleryReject:
+func parseVerdict(raw string) (ui.GalleryVerdict, error) {
+	switch status := ui.GalleryVerdict(raw); status {
+	case ui.GalleryUnreviewed, ui.GalleryKeep, ui.GalleryMaybe, ui.GalleryReject:
 		return status, nil
 	}
 	return "", &ValueError{Param: paramStatus}
 }
 
-func numberOf(call contracts.OperationCall, name string, fallback, lowest, highest int) (int, error) {
+func numberOf(call connector.OperationCall, name string, fallback, lowest, highest int) (int, error) {
 	raw, given := call.Value(name)
 	if !given {
 		return fallback, nil
@@ -82,7 +83,7 @@ func numberOf(call contracts.OperationCall, name string, fallback, lowest, highe
 	return number, nil
 }
 
-func entryIDOf(call contracts.OperationCall) (int64, error) {
+func entryIDOf(call connector.OperationCall) (int64, error) {
 	raw, _ := call.Value(paramEntry)
 	number, err := strconv.ParseInt(raw, decimalBase, wideBits)
 	if err != nil || number <= 0 {
@@ -91,7 +92,7 @@ func entryIDOf(call contracts.OperationCall) (int64, error) {
 	return number, nil
 }
 
-func hashOf(call contracts.OperationCall) (string, error) {
+func hashOf(call connector.OperationCall) (string, error) {
 	hash, _ := call.Value(paramHash)
 	if len(hash) != hashLength || strings.Trim(hash, "0123456789abcdef") != "" {
 		return "", &ValueError{Param: paramHash}
@@ -104,7 +105,7 @@ func isSlug(name string) bool {
 		strings.Contains(slugLetters, name[:1]) && strings.Trim(name, slugLettersAndMark) == ""
 }
 
-func slugOf(call contracts.OperationCall, name string) (string, error) {
+func slugOf(call connector.OperationCall, name string) (string, error) {
 	value, given := call.Value(name)
 	if given && value != "" && !isSlug(value) {
 		return "", &ValueError{Param: name}
@@ -112,7 +113,7 @@ func slugOf(call contracts.OperationCall, name string) (string, error) {
 	return value, nil
 }
 
-func textOf(call contracts.OperationCall, name string) (string, error) {
+func textOf(call connector.OperationCall, name string) (string, error) {
 	value, _ := call.Value(name)
 	if len(value) > maxTextBytes {
 		return "", &ValueError{Param: name}
@@ -120,7 +121,7 @@ func textOf(call contracts.OperationCall, name string) (string, error) {
 	return value, nil
 }
 
-func tagsOf(call contracts.OperationCall, name string) ([]string, error) {
+func tagsOf(call connector.OperationCall, name string) ([]string, error) {
 	tag, given := call.Value(name)
 	if !given {
 		return []string{}, nil
@@ -136,7 +137,7 @@ type lot struct {
 	collection string
 }
 
-func lotOf(call contracts.OperationCall) (lot, error) {
+func lotOf(call connector.OperationCall) (lot, error) {
 	project, collection, split := strings.Cut(call.Path(paramLot).String(), "/")
 	if !split || !isSlug(project) || !isSlug(collection) {
 		return lot{}, &ValueError{Param: paramLot}

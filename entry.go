@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 type image struct {
@@ -54,11 +54,11 @@ type generation struct {
 }
 
 type annotation struct {
-	Status    contracts.GalleryVerdict `json:"status"`
-	Rating    int                      `json:"rating"`
-	Note      string                   `json:"note"`
-	Tags      []string                 `json:"tags"`
-	UpdatedAt string                   `json:"updated_at"`
+	Status    ui.GalleryVerdict `json:"status"`
+	Rating    int               `json:"rating"`
+	Note      string            `json:"note"`
+	Tags      []string          `json:"tags"`
+	UpdatedAt string            `json:"updated_at"`
 }
 
 func (a *annotation) tagsWith(added []string) int {
@@ -124,12 +124,12 @@ func (p *entryPage) isComplete() bool {
 }
 
 type annotationChange struct {
-	Status      contracts.GalleryVerdict `json:"status,omitempty"`
-	Rating      *int                     `json:"rating,omitempty"`
-	Note        *string                  `json:"note,omitempty"`
-	NoteIfEmpty string                   `json:"note_if_empty,omitempty"`
-	TagsAdd     []string                 `json:"tags_add,omitempty"`
-	TagsRemove  []string                 `json:"tags_remove,omitempty"`
+	Status      ui.GalleryVerdict `json:"status,omitempty"`
+	Rating      *int              `json:"rating,omitempty"`
+	Note        *string           `json:"note,omitempty"`
+	NoteIfEmpty string            `json:"note_if_empty,omitempty"`
+	TagsAdd     []string          `json:"tags_add,omitempty"`
+	TagsRemove  []string          `json:"tags_remove,omitempty"`
 }
 
 func (c *annotationChange) isEmpty() bool {

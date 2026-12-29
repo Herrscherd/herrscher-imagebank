@@ -23,6 +23,8 @@ import (
 	"unicode/utf8"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const (
@@ -388,7 +390,7 @@ func sprite(id int64, lotName, prompt string) entry {
 	item := entry{
 		ID: id, Project: project, Collection: collection, Name: "sprite-" + strconv.FormatInt(id, 10), CreatedAt: fakeStart().Add(time.Duration(id/2) * time.Second),
 		Image:      image{Hash: hashOfID(id), Format: "png", Width: 64, Height: 64, Bytes: 10},
-		Annotation: annotation{Status: contracts.GalleryUnreviewed, Tags: []string{}},
+		Annotation: annotation{Status: ui.GalleryUnreviewed, Tags: []string{}},
 	}
 	if prompt != "" {
 		item.Generation = &generation{Generator: "pixellab", Prompt: prompt}
@@ -400,7 +402,7 @@ func shortFolder() (string, error) {
 	return os.MkdirTemp("", "bank")
 }
 
-func served(t *testing.T, fake *fakeBank) *contracts.ConnectorInstance {
+func served(t *testing.T, fake *fakeBank) *connector.Instance {
 	t.Helper()
 	fake.report = func(err error) { t.Error(err) }
 	folder, err := shortFolder()
@@ -428,9 +430,9 @@ func served(t *testing.T, fake *fakeBank) *contracts.ConnectorInstance {
 	return connected(t, socket)
 }
 
-func connected(t *testing.T, socket string) *contracts.ConnectorInstance {
+func connected(t *testing.T, socket string) *connector.Instance {
 	t.Helper()
-	instance, err := Connector().Build(context.Background(), contracts.ConnectorConfig{
+	instance, err := Connector().Build(context.Background(), connector.Config{
 		Instance: parsedName(t), Kind: kindImagebank, Settings: contracts.PluginConfig{Settings: map[string]string{settingSocket: socket}},
 	}, nil)
 	if err != nil {
@@ -453,15 +455,15 @@ func parsedName(t *testing.T) contracts.ConnectorName {
 	return name
 }
 
-func callOf(t *testing.T, operation, lotName string, values map[string]string) contracts.OperationCall {
+func callOf(t *testing.T, operation, lotName string, values map[string]string) connector.OperationCall {
 	t.Helper()
-	call := contracts.OperationCall{Target: parsedName(t), Values: values}
+	call := connector.OperationCall{Target: parsedName(t), Values: values}
 	if lotName != "" {
-		scoped, err := contracts.ParseScopedPath(lotName)
+		scoped, err := connector.ParseScopedPath(lotName)
 		if err != nil {
 			t.Fatal(err)
 		}
-		call.Paths = map[string]contracts.ScopedPath{paramLot: scoped}
+		call.Paths = map[string]connector.ScopedPath{paramLot: scoped}
 	}
 	if operation == operationFetch || operation == operationStore {
 		call.MaxBytes = maxImageBytes
@@ -472,7 +474,7 @@ func callOf(t *testing.T, operation, lotName string, values map[string]string) c
 	return call
 }
 
-func answered[Answer any](ctx context.Context, t *testing.T, instance *contracts.ConnectorInstance, operation string, call contracts.OperationCall) Answer {
+func answered[Answer any](ctx context.Context, t *testing.T, instance *connector.Instance, operation string, call connector.OperationCall) Answer {
 	t.Helper()
 	output, err := instance.Run(ctx, operation, call)
 	if err != nil {

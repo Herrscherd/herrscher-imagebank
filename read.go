@@ -12,7 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const (
@@ -26,15 +27,15 @@ const (
 	maxPromptQuery  = 1024
 )
 
-func count(counts *contracts.GalleryCounts, status contracts.GalleryVerdict) {
+func count(counts *ui.GalleryCounts, status ui.GalleryVerdict) {
 	switch status {
-	case contracts.GalleryUnreviewed:
+	case ui.GalleryUnreviewed:
 		counts.Unreviewed++
-	case contracts.GalleryKeep:
+	case ui.GalleryKeep:
 		counts.Keep++
-	case contracts.GalleryMaybe:
+	case ui.GalleryMaybe:
 		counts.Maybe++
-	case contracts.GalleryReject:
+	case ui.GalleryReject:
 		counts.Reject++
 	}
 }
@@ -48,14 +49,14 @@ type lotTally struct {
 	cover string
 }
 
-func readOverview(ctx context.Context, source *bank, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func readOverview(ctx context.Context, source *bank, _ connector.OperationCall) (connector.OperationOutput, error) {
 	var health struct {
 		Version string `json:"version"`
 	}
 	if err := source.get(ctx, "/v1/health", nil, &health); err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	view := contracts.GalleryOverview{Version: health.Version, Projects: []contracts.GalleryProject{}, Generators: []contracts.GalleryGenerator{}}
+	view := ui.GalleryOverview{Version: health.Version, Projects: []ui.GalleryProject{}, Generators: []ui.GalleryGenerator{}}
 	lots := make(map[string]lotTally)
 	generators := make(map[string]int)
 	err := source.walk(ctx, nil, func(item *entry) {
@@ -68,35 +69,35 @@ func readOverview(ctx context.Context, source *bank, _ contracts.OperationCall) 
 		lots[item.lot()] = tally
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if view.Projects, err = source.projects(ctx, lots); err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	for name, count := range generators {
-		view.Generators = append(view.Generators, contracts.GalleryGenerator{Name: name, Count: count})
+		view.Generators = append(view.Generators, ui.GalleryGenerator{Name: name, Count: count})
 	}
-	slices.SortFunc(view.Generators, func(left, right contracts.GalleryGenerator) int {
+	slices.SortFunc(view.Generators, func(left, right ui.GalleryGenerator) int {
 		return cmp.Or(cmp.Compare(right.Count, left.Count), cmp.Compare(left.Name, right.Name))
 	})
-	return contracts.OperationOutput{Data: view}, nil
+	return connector.OperationOutput{Data: view}, nil
 }
 
-func (b *bank) projects(ctx context.Context, lots map[string]lotTally) ([]contracts.GalleryProject, error) {
+func (b *bank) projects(ctx context.Context, lots map[string]lotTally) ([]ui.GalleryProject, error) {
 	var names []namedPlace
 	if err := b.get(ctx, "/v1/projects", nil, &names); err != nil {
 		return nil, err
 	}
-	projects := make([]contracts.GalleryProject, 0, len(names))
+	projects := make([]ui.GalleryProject, 0, len(names))
 	for _, named := range names {
 		var collections []namedPlace
 		if err := b.get(ctx, "/v1/projects/"+url.PathEscape(named.Name)+"/collections", nil, &collections); err != nil {
 			return nil, err
 		}
-		project := contracts.GalleryProject{Name: named.Name, Collections: make([]contracts.GalleryCollection, 0, len(collections))}
+		project := ui.GalleryProject{Name: named.Name, Collections: make([]ui.GalleryCollection, 0, len(collections))}
 		for _, collection := range collections {
 			tally := lots[lot{project: named.Name, collection: collection.Name}.String()]
-			project.Collections = append(project.Collections, contracts.GalleryCollection{Name: collection.Name, Count: tally.count, Cover: tally.cover})
+			project.Collections = append(project.Collections, ui.GalleryCollection{Name: collection.Name, Count: tally.count, Cover: tally.cover})
 			project.Count += tally.count
 		}
 		projects = append(projects, project)
@@ -151,7 +152,7 @@ type searchAnswer struct {
 	Next    *string `json:"next"`
 }
 
-func searchOf(call contracts.OperationCall) (searchRequest, error) {
+func searchOf(call connector.OperationCall) (searchRequest, error) {
 	request := searchRequest{filters: url.Values{}}
 	for _, name := range []string{paramProject, paramCollection, paramGenerator, paramTag} {
 		value, err := slugOf(call, name)
@@ -177,7 +178,7 @@ func searchOf(call contracts.OperationCall) (searchRequest, error) {
 	return request, errors.Join(request.takeChoices(call), request.takeNumbers(call), request.takeCursor(call))
 }
 
-func (r *searchRequest) takeChoices(call contracts.OperationCall) error {
+func (r *searchRequest) takeChoices(call connector.OperationCall) error {
 	if source, given := call.Value(paramSource); given {
 		if source != sourceHandMade || r.filters.Has(paramGenerator) {
 			return &ValueError{Param: paramSource}
@@ -193,7 +194,7 @@ func (r *searchRequest) takeChoices(call contracts.OperationCall) error {
 	return nil
 }
 
-func (r *searchRequest) takeNumbers(call contracts.OperationCall) error {
+func (r *searchRequest) takeNumbers(call connector.OperationCall) error {
 	rating, err := numberOf(call, paramRating, 0, 0, maxRating)
 	if err != nil {
 		return err
@@ -205,7 +206,7 @@ func (r *searchRequest) takeNumbers(call contracts.OperationCall) error {
 	return err
 }
 
-func (r *searchRequest) takeCursor(call contracts.OperationCall) error {
+func (r *searchRequest) takeCursor(call connector.OperationCall) error {
 	raw, given := call.Value(paramAfter)
 	if !given {
 		return nil
@@ -221,10 +222,10 @@ func (r *searchRequest) takeCursor(call contracts.OperationCall) error {
 	return nil
 }
 
-func search(ctx context.Context, source *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func search(ctx context.Context, source *bank, call connector.OperationCall) (connector.OperationOutput, error) {
 	request, err := searchOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	reader := source.searchPage
 	if request.needsWalk() {
@@ -232,9 +233,9 @@ func search(ctx context.Context, source *bank, call contracts.OperationCall) (co
 	}
 	answer, err := reader(ctx, &request)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: answer}, nil
+	return connector.OperationOutput{Data: answer}, nil
 }
 
 func (b *bank) searchPage(ctx context.Context, request *searchRequest) (searchAnswer, error) {
@@ -283,28 +284,28 @@ type entryDetail struct {
 	Near    []entry      `json:"near"`
 }
 
-func show(ctx context.Context, source *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func show(ctx context.Context, source *bank, call connector.OperationCall) (connector.OperationOutput, error) {
 	number, err := entryIDOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	return source.detail(ctx, number)
 }
 
-func (b *bank) detail(ctx context.Context, number int64) (contracts.OperationOutput, error) {
+func (b *bank) detail(ctx context.Context, number int64) (connector.OperationOutput, error) {
 	found, err := b.entry(ctx, number)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	journal, err := b.journal(ctx, number)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	near, err := b.samePrompt(ctx, &found)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: entryDetail{Entry: found, Journal: journal, Near: near}}, nil
+	return connector.OperationOutput{Data: entryDetail{Entry: found, Journal: journal, Near: near}}, nil
 }
 
 func (b *bank) samePrompt(ctx context.Context, item *entry) ([]entry, error) {
@@ -347,40 +348,40 @@ type imageContent struct {
 	Data   string `json:"data"`
 }
 
-func content(ctx context.Context, source *bank, call contracts.OperationCall) (_ contracts.OperationOutput, err error) {
+func content(ctx context.Context, source *bank, call connector.OperationCall) (_ connector.OperationOutput, err error) {
 	hash, err := hashOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	file, err := source.image(ctx, hash)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	defer func() {
 		err = errors.Join(err, file.Close())
 	}()
 	data, err := io.ReadAll(io.LimitReader(file, maxContentBytes+1))
 	if err != nil {
-		return contracts.OperationOutput{}, unreachable(ctx, err)
+		return connector.OperationOutput{}, unreachable(ctx, err)
 	}
 	if len(data) > maxContentBytes {
-		return contracts.OperationOutput{}, contracts.ErrConnectorTooLarge
+		return connector.OperationOutput{}, connector.ErrTooLarge
 	}
 	format, isImage := strings.CutPrefix(file.contentType, "image/")
 	if !isImage {
-		return contracts.OperationOutput{}, ErrResponseInvalid
+		return connector.OperationOutput{}, ErrResponseInvalid
 	}
-	return contracts.OperationOutput{Data: imageContent{Format: format, Data: base64.StdEncoding.EncodeToString(data)}}, nil
+	return connector.OperationOutput{Data: imageContent{Format: format, Data: base64.StdEncoding.EncodeToString(data)}}, nil
 }
 
-func fetch(ctx context.Context, source *bank, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func fetch(ctx context.Context, source *bank, call connector.OperationCall) (connector.OperationOutput, error) {
 	hash, err := hashOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	file, err := source.image(ctx, hash)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Stream: file}, nil
+	return connector.OperationOutput{Stream: file}, nil
 }

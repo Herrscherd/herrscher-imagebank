@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const knightLot = "game/heroes"
@@ -40,7 +42,7 @@ func TestAnnotateWritesOnlyWhatTheCallNames(t *testing.T) {
 func TestAWriteOutsideItsLotWritesNothing(t *testing.T) {
 	fake := gallery()
 	instance := served(t, fake)
-	calls := map[string]contracts.OperationCall{
+	calls := map[string]connector.OperationCall{
 		operationAnnotate: callOf(t, operationAnnotate, knightLot, map[string]string{paramEntry: "3", paramStatus: "keep"}),
 		operationTriage:   callOf(t, operationTriage, knightLot, map[string]string{paramChanges: `[{"id":5,"status":"keep"},{"id":3,"status":"keep"}]`}),
 	}
@@ -124,10 +126,10 @@ func TestTriageKeepsANoteThatIsAlreadyThere(t *testing.T) {
 	answer := answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
 		paramChanges: `[{"id":5,"status":"keep","reason":"sharp"},{"id":4,"status":"reject","reason":" blurry ","tags":["redo"]}]`,
 	}))
-	if want := (triageAnswer{Lot: knightLot, Changed: 2, Counts: contracts.GalleryCounts{Keep: 1, Reject: 1}}); answer != want {
+	if want := (triageAnswer{Lot: knightLot, Changed: 2, Counts: ui.GalleryCounts{Keep: 1, Reject: 1}}); answer != want {
 		t.Errorf("answer = %+v, want %+v", answer, want)
 	}
-	if held := fake.entries[0].Annotation; held.Note != "mine" || held.Status != contracts.GalleryKeep {
+	if held := fake.entries[0].Annotation; held.Note != "mine" || held.Status != ui.GalleryKeep {
 		t.Errorf("first annotation = %+v, want the note of the owner and the verdict of the triage", held)
 	}
 	if held := fake.entries[1].Annotation; held.Note != "blurry" || !slices.Equal(held.Tags, []string{"redo"}) {
@@ -214,7 +216,7 @@ func TestStoreTakesAFileUpTo32MiB(t *testing.T) {
 	instance := served(t, fake)
 	call := callOf(t, operationStore, knightLot, nil)
 	call.Sources[paramFile] = io.Reader(endlessFile{})
-	if _, err := instance.Run(t.Context(), operationStore, call); !errors.Is(err, contracts.ErrConnectorTooLarge) {
+	if _, err := instance.Run(t.Context(), operationStore, call); !errors.Is(err, connector.ErrTooLarge) {
 		t.Errorf("an endless file: error = %v, want it too large", err)
 	}
 	call = callOf(t, operationStore, knightLot, nil)
@@ -225,7 +227,7 @@ func TestStoreTakesAFileUpTo32MiB(t *testing.T) {
 	}
 	call = callOf(t, operationStore, knightLot, nil)
 	call.MaxBytes = 32<<20 + 1
-	if _, err := instance.Run(t.Context(), operationStore, call); !errors.Is(err, contracts.ErrConnectorTooLarge) {
+	if _, err := instance.Run(t.Context(), operationStore, call); !errors.Is(err, connector.ErrTooLarge) {
 		t.Errorf("a cap above 32 MiB: error = %v, want it refused", err)
 	}
 	if len(fake.writes) != 1 {
@@ -242,7 +244,7 @@ func TestTriageKeepsANoteWrittenWhileItRuns(t *testing.T) {
 	answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
 		paramChanges: `[{"id":5,"status":"keep"},{"id":4,"status":"reject","reason":"blurry"}]`,
 	}))
-	if held := fake.entries[1].Annotation; held.Note != "mine" || held.Status != contracts.GalleryReject {
+	if held := fake.entries[1].Annotation; held.Note != "mine" || held.Status != ui.GalleryReject {
 		t.Errorf("annotation = %+v, want the note of the owner and the verdict of the triage", held)
 	}
 }
@@ -276,7 +278,7 @@ func TestAWriteThatReachedTheBankIsNeverReportedUnsent(t *testing.T) {
 			fake := want.fake
 			fake.entries = gallery().entries
 			_, err := served(t, &fake).Run(t.Context(), want.operation, callOf(t, want.operation, knightLot, want.values))
-			if !errors.Is(err, want.cause) || errors.Is(err, contracts.ErrConnectorUnsent) {
+			if !errors.Is(err, want.cause) || errors.Is(err, connector.ErrUnsent) {
 				t.Errorf("error = %v, want %v and never that nothing was sent", err, want.cause)
 			}
 			if partial, isPartial := errors.AsType[*PartialTriageError](err); isPartial != want.isPartial || isPartial && partial.Written != 1 {
@@ -336,7 +338,7 @@ func TestATagAnImageAlreadyHoldsTakesNoRoom(t *testing.T) {
 	answered[triageAnswer](t.Context(), t, served(t, fake), operationTriage, callOf(t, operationTriage, knightLot, map[string]string{
 		paramChanges: `[{"id":4,"status":"keep","tags":["tag-7"]}]`,
 	}))
-	if held := fake.entries[1].Annotation; held.Status != contracts.GalleryKeep || len(held.Tags) != 1024 {
+	if held := fake.entries[1].Annotation; held.Status != ui.GalleryKeep || len(held.Tags) != 1024 {
 		t.Errorf("status %s with %d tags, want keep with 1024", held.Status, len(held.Tags))
 	}
 }
