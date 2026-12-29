@@ -247,7 +247,7 @@ func TestContentGivesAnImageUpTo11MiB(t *testing.T) {
 	}
 	fake.images[hashOfID(5)] = make([]byte, 11<<20+1)
 	if _, err := instance.Run(t.Context(), operationContent, call); !errors.Is(err, connector.ErrTooLarge) {
-		t.Errorf("one byte more: error = %v, want ErrConnectorTooLarge", err)
+		t.Errorf("one byte more: error = %v, want connector.ErrTooLarge", err)
 	}
 }
 
